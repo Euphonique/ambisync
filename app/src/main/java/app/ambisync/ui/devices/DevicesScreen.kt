@@ -55,9 +55,9 @@ fun DevicesScreen() {
     fun summary(device: Device): String {
         version.let { }
         return when (device) {
-            Device.Bridge -> HueStore(context).load()?.let { "${it.name} · ${it.ip}" } ?: "nicht gekoppelt"
+            Device.Bridge -> HueStore(context).bridgeSummary() ?: "nicht gekoppelt"
             Device.Area -> HueStore(context).areaName ?: "nicht gewählt"
-            Device.SyncBox -> SyncBoxStore(context).load()?.let { "${it.name} · ${it.ip}" } ?: "nicht gekoppelt (optional)"
+            Device.SyncBox -> SyncBoxStore(context).summary() ?: "nicht gekoppelt (optional)"
             Device.Adb -> "Verbindung zum Fernseher prüfen"
         }
     }

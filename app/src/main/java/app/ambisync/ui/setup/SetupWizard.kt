@@ -138,6 +138,14 @@ private fun StepContent(
     LaunchedEffect(step, canProceed) { if (canProceed) nextFocus.requestFocus() }
 
     Column(modifier, verticalArrangement = Arrangement.Center) {
+        if (step == SetupStep.Welcome) {
+            androidx.compose.foundation.Image(
+                painter = androidx.compose.ui.res.painterResource(app.ambisync.R.drawable.ambisync_symbol),
+                contentDescription = null,
+                modifier = Modifier.size(width = 160.dp, height = 149.dp),
+            )
+            Spacer(Modifier.height(16.dp))
+        }
         Text(
             step.title,
             style = MaterialTheme.typography.displaySmall,

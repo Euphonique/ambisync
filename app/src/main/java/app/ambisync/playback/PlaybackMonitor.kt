@@ -18,6 +18,8 @@ class PlaybackMonitor(private val context: Context, private val shell: (String) 
     private val sessions = context.getSystemService(MediaSessionManager::class.java)
     private val listener = ComponentName(context, MediaListenerService::class.java)
     private val seenWithSession = HashSet<String>()
+    /** Last audio-based result per app; reused when a query fails, so a hiccup is not "stopped". */
+    private val lastAudio = HashMap<String, Playback>()
     private var grantRequested = false
 
     fun playbackOf(packageName: String): Playback {
@@ -39,16 +41,19 @@ class PlaybackMonitor(private val context: Context, private val shell: (String) 
     private fun fromAudio(packageName: String): Playback? {
         val uid = runCatching { context.packageManager.getApplicationInfo(packageName, 0).uid }.getOrNull() ?: return null
         val out = runCatching { shell("dumpsys audio | grep 'AudioPlaybackConfiguration' | grep 'u/pid:$uid/'") }.getOrNull()
-            ?: return null
+            ?: return lastAudio[packageName]
         val states = Regex("""state:(\w+)""").findAll(out).map { it.groupValues[1] }.toList()
-        if (states.isEmpty()) return null
+        if (states.isEmpty()) {
+            lastAudio.remove(packageName)
+            return null
+        }
         seenWithSession += packageName
         return when {
             "started" in states -> Playback.Playing
             // "idle": player kept but inactive, e.g. a paused video after the app was resumed.
             "paused" in states || "idle" in states -> Playback.Paused
             else -> Playback.Stopped
-        }
+        }.also { lastAudio[packageName] = it }
     }
 
     private fun requestGrant() {

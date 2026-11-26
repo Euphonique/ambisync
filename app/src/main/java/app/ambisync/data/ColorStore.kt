@@ -1,34 +1,75 @@
 package app.ambisync.data
 
 import android.content.Context
+import app.ambisync.core.color.ColorProfile
 import app.ambisync.core.color.ColorSettings
+import app.ambisync.source.SourceRules
 
-/** Persists the user's colour settings. */
-class ColorStore(context: Context) {
+/** Colour settings per [ColorProfile] and the profile assigned to each app. */
+class ColorStore(private val context: Context) {
     private val prefs = context.getSharedPreferences("color", Context.MODE_PRIVATE)
+    private val homePackages by lazy { SourceRules(context).homePackages }
 
-    fun load(): ColorSettings {
-        val d = ColorSettings()
+    init {
+        migrateSingleProfile()
+    }
+
+    fun load(profile: ColorProfile): ColorSettings {
+        val d = profile.defaults()
+        val p = profile.name
         return d.copy(
-            brightness = prefs.getFloat("brightness", d.brightness),
-            saturation = prefs.getFloat("saturation", d.saturation),
-            smoothingMs = prefs.getFloat("smoothing_ms", d.smoothingMs),
-            minBrightness = prefs.getFloat("min_brightness", d.minBrightness),
-            gamma = prefs.getFloat("gamma", d.gamma),
-            edgeDepth = prefs.getFloat("edge_depth", d.edgeDepth),
+            brightness = prefs.getFloat("$p.brightness", d.brightness),
+            saturation = prefs.getFloat("$p.saturation", d.saturation),
+            smoothingMs = prefs.getFloat("$p.smoothing_ms", d.smoothingMs),
+            minBrightness = prefs.getFloat("$p.min_brightness", d.minBrightness),
+            gamma = prefs.getFloat("$p.gamma", d.gamma),
+            edgeDepth = prefs.getFloat("$p.edge_depth", d.edgeDepth),
         )
     }
 
-    fun save(s: ColorSettings) {
+    fun save(profile: ColorProfile, s: ColorSettings) {
+        val p = profile.name
         prefs.edit()
-            .putFloat("brightness", s.brightness)
-            .putFloat("saturation", s.saturation)
-            .putFloat("smoothing_ms", s.smoothingMs)
-            .putFloat("min_brightness", s.minBrightness)
-            .putFloat("gamma", s.gamma)
-            .putFloat("edge_depth", s.edgeDepth)
+            .putFloat("$p.brightness", s.brightness)
+            .putFloat("$p.saturation", s.saturation)
+            .putFloat("$p.smoothing_ms", s.smoothingMs)
+            .putFloat("$p.min_brightness", s.minBrightness)
+            .putFloat("$p.gamma", s.gamma)
+            .putFloat("$p.edge_depth", s.edgeDepth)
             .apply()
     }
 
-    fun reset() = prefs.edit().clear().apply()
+    fun reset(profile: ColorProfile) {
+        val e = prefs.edit()
+        prefs.all.keys.filter { it.startsWith("${profile.name}.") }.forEach { e.remove(it) }
+        e.apply()
+    }
+
+    /** Profile for an app when no HDR is playing. Home screens default to [ColorProfile.Calm]. */
+    fun appProfile(packageName: String): ColorProfile {
+        val stored = prefs.getString("app:$packageName", null)?.let { runCatching { ColorProfile.valueOf(it) }.getOrNull() }
+        return stored ?: if (packageName in homePackages) ColorProfile.Calm else ColorProfile.Standard
+    }
+
+    fun setAppProfile(packageName: String, profile: ColorProfile) =
+        prefs.edit().putString("app:$packageName", profile.name).apply()
+
+    /** Before profiles existed there was one set of values; keep the user's tuning for Standard and HDR. */
+    private fun migrateSingleProfile() {
+        if (!prefs.contains("brightness")) return
+        val old = ColorSettings(
+            brightness = prefs.getFloat("brightness", 1f),
+            saturation = prefs.getFloat("saturation", 1.25f),
+            smoothingMs = prefs.getFloat("smoothing_ms", 100f),
+            minBrightness = prefs.getFloat("min_brightness", 0f),
+            gamma = prefs.getFloat("gamma", 1f),
+            edgeDepth = prefs.getFloat("edge_depth", 0.15f),
+        )
+        save(ColorProfile.Hdr, old)
+        save(ColorProfile.Standard, old.copy(saturation = ColorProfile.Standard.defaults().saturation))
+        prefs.edit()
+            .remove("brightness").remove("saturation").remove("smoothing_ms")
+            .remove("min_brightness").remove("gamma").remove("edge_depth")
+            .apply()
+    }
 }

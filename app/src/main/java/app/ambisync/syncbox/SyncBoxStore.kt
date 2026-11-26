@@ -36,5 +36,11 @@ class SyncBoxStore(context: Context) {
             .apply()
     }
 
+    /** Cheap check without decrypting the token. */
+    fun isPaired() = prefs.contains("token")
+
+    /** "Name · IP" without decrypting anything, for summaries. */
+    fun summary(): String? = prefs.getString("ip", null)?.let { "${prefs.getString("name", "")} · $it" }
+
     fun clear() = prefs.edit().clear().apply()
 }

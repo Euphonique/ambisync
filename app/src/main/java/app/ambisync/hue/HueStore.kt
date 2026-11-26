@@ -60,5 +60,8 @@ class HueStore(context: Context) {
         get() = prefs.getString("snapshot", null)?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
         set(value) = prefs.edit().putString("snapshot", value?.toString()).apply()
 
+    /** "Name · IP" without decrypting anything, for summaries. */
+    fun bridgeSummary(): String? = prefs.getString("ip", null)?.let { "${prefs.getString("name", "")} · $it" }
+
     fun clear() = prefs.edit().clear().apply()
 }

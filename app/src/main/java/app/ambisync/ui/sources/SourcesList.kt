@@ -16,6 +16,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -37,19 +40,10 @@ private class AppEntry(val packageName: String, val label: String, val icon: Ima
 fun SourcesList(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val rules = remember { SourceRules(context) }
-    val hasSyncBox = remember { SyncBoxStore(context).load() != null }
-    val apps = remember {
-        val pm = context.packageManager
-        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
-        pm.queryIntentActivities(intent, 0)
-            .map { it.activityInfo.applicationInfo }
-            .distinctBy { it.packageName }
-            .filter { it.packageName != context.packageName && it.packageName !in rules.homePackages }
-            .map { info ->
-                val icon: Drawable? = runCatching { pm.getApplicationIcon(info) }.getOrNull()
-                AppEntry(info.packageName, pm.getApplicationLabel(info).toString(), icon?.toBitmap(64, 64)?.asImageBitmap())
-            }
-            .sortedBy { it.label.lowercase() }
+    val hasSyncBox = remember { SyncBoxStore(context).isPaired() }
+    // Labels and icons of all apps are slow to load: do it in the background.
+    val apps by produceState(initialValue = emptyList<AppEntry>()) {
+        value = withContext(Dispatchers.IO) { loadApps(context, rules) }
     }
     // Bump to recompose after a toggle (rules live in SharedPreferences).
     var version by remember { mutableStateOf(0) }
@@ -59,7 +53,33 @@ fun SourcesList(modifier: Modifier = Modifier) {
         withFrameNanos { }
         if (autoFocus) runCatching { firstFocus.requestFocus() }
     }
+    SourcesListContent(modifier, rules, hasSyncBox, apps, version, { version++ }, firstFocus)
+}
 
+private fun loadApps(context: android.content.Context, rules: SourceRules): List<AppEntry> {
+        val pm = context.packageManager
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
+        return pm.queryIntentActivities(intent, 0)
+            .map { it.activityInfo.applicationInfo }
+            .distinctBy { it.packageName }
+            .filter { it.packageName != context.packageName && it.packageName !in rules.homePackages }
+            .map { info ->
+                val icon: Drawable? = runCatching { pm.getApplicationIcon(info) }.getOrNull()
+                AppEntry(info.packageName, pm.getApplicationLabel(info).toString(), icon?.toBitmap(64, 64)?.asImageBitmap())
+            }
+            .sortedBy { it.label.lowercase() }
+}
+
+@Composable
+private fun SourcesListContent(
+    modifier: Modifier,
+    rules: SourceRules,
+    hasSyncBox: Boolean,
+    apps: List<AppEntry>,
+    version: Int,
+    bump: () -> Unit,
+    firstFocus: FocusRequester,
+) {
     LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
         item(key = "hdmi") {
             version.let { }
@@ -67,7 +87,7 @@ fun SourcesList(modifier: Modifier = Modifier) {
                 title = "HDMI-Eingänge",
                 subtitle = if (hasSyncBox && rules.useSyncBox) "über die Sync Box" else "AmbiSync nimmt das Bild selbst auf",
                 checked = rules.hdmiEnabled,
-                onToggle = { rules.hdmiEnabled = !rules.hdmiEnabled; version++ },
+                onToggle = { rules.hdmiEnabled = !rules.hdmiEnabled; bump() },
                 modifier = Modifier.focusRequester(firstFocus),
             )
         }
@@ -77,7 +97,7 @@ fun SourcesList(modifier: Modifier = Modifier) {
                 title = "Sync Box für HDMI nutzen",
                 subtitle = "Aus: AmbiSync synct auch HDMI selbst",
                 checked = rules.useSyncBox,
-                onToggle = { rules.useSyncBox = !rules.useSyncBox; version++ },
+                onToggle = { rules.useSyncBox = !rules.useSyncBox; bump() },
             )
         }
         item(key = "home") {
@@ -86,7 +106,7 @@ fun SourcesList(modifier: Modifier = Modifier) {
                 title = "Startbildschirm",
                 subtitle = "Launcher, z. B. Google TV oder Projectivy",
                 checked = rules.homeEnabled,
-                onToggle = { rules.homeEnabled = !rules.homeEnabled; version++ },
+                onToggle = { rules.homeEnabled = !rules.homeEnabled; bump() },
             )
         }
         item(key = "tuner") {
@@ -95,7 +115,7 @@ fun SourcesList(modifier: Modifier = Modifier) {
                 title = "TV-Programm",
                 subtitle = "Antenne, Kabel, Satellit",
                 checked = rules.tunerEnabled,
-                onToggle = { rules.tunerEnabled = !rules.tunerEnabled; version++ },
+                onToggle = { rules.tunerEnabled = !rules.tunerEnabled; bump() },
             )
         }
         items(apps, key = { it.packageName }) { app ->
@@ -104,7 +124,7 @@ fun SourcesList(modifier: Modifier = Modifier) {
                 title = app.label,
                 subtitle = if (app.packageName in rules.defaultOff) "System – standardmäßig aus" else null,
                 checked = rules.isAppEnabled(app.packageName),
-                onToggle = { rules.setAppEnabled(app.packageName, !rules.isAppEnabled(app.packageName)); version++ },
+                onToggle = { rules.setAppEnabled(app.packageName, !rules.isAppEnabled(app.packageName)); bump() },
                 icon = app.icon,
             )
         }

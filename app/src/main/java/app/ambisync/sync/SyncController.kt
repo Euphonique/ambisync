@@ -17,6 +17,9 @@ import app.ambisync.core.orchestrator.Source
 import app.ambisync.core.orchestrator.Target
 import app.ambisync.data.BehaviorStore
 import app.ambisync.data.ColorStore
+import app.ambisync.core.color.ColorProfile
+import app.ambisync.core.color.HdrDetection
+import app.ambisync.core.color.HdrMode
 import app.ambisync.hue.EntertainmentArea
 import app.ambisync.hue.HueLights
 import app.ambisync.hue.HueStore
@@ -71,12 +74,24 @@ object SyncController {
 
     @Volatile var settings = ColorSettings()
 
+    private val _profile = MutableStateFlow(ColorProfile.Standard)
+    /** Colour profile currently in use (selected automatically, see [ColorProfile.select]). */
+    val profile: StateFlow<ColorProfile> = _profile.asStateFlow()
+
+    private val _hdr = MutableStateFlow(HdrMode.Sdr)
+    val hdr: StateFlow<HdrMode> = _hdr.asStateFlow()
+
+    /** Called when a profile was edited; applies it live if it is the active one. */
+    fun onProfileEdited(profile: ColorProfile, edited: ColorSettings) {
+        if (profile == _profile.value) settings = edited
+    }
+
     private var runner: Runner? = null
 
     @Synchronized
     fun start(context: Context) {
         if (runner != null) return
-        settings = ColorStore(context).load()
+        settings = ColorStore(context).load(_profile.value)
         _override.value = runCatching {
             Override.valueOf(context.getSharedPreferences("sync", Context.MODE_PRIVATE).getString("override", null) ?: "Auto")
         }.getOrDefault(Override.Auto)
@@ -121,6 +136,8 @@ object SyncController {
         private var ownBackoffMs = 2_000L
         private var syncBoxDownUntil = 0L
         private var lastSyncBoxCheck = 0L
+        private var lastHdrCheck = 0L
+        private val colorStore = ColorStore(context)
 
         /** Last action applied while idle; decides whether the stored snapshot is still the "before" state. */
         private var lastIdleAction: LightAction? = null
@@ -201,6 +218,8 @@ object SyncController {
                 apply(previous, newTarget)
             }
 
+            updateProfile(detector, source, now)
+
             // Keep the chosen state healthy.
             val t = target
             // Area changed in the settings: restart streaming on the new area.
@@ -212,6 +231,33 @@ object SyncController {
                     lastSyncBoxCheck = now
                     runCatching { if (syncBox.client().execution().syncActive) syncBox.client().setSyncActive(false) }
                 }
+            }
+        }
+
+        /**
+         * Picks the colour profile: HDR if the compositor shows an HDR video layer (checked every
+         * 3 s while AmbiSync drives the lights), otherwise the profile assigned to the app.
+         */
+        private fun updateProfile(detector: SourceDetector, source: Source, now: Long) {
+            if (target is Target.Own) {
+                if (now - lastHdrCheck > 3_000) {
+                    lastHdrCheck = now
+                    val out = runCatching {
+                        detector.shell("dumpsys SurfaceFlinger | grep -m1 -oE 'dataspace=BT2020(_ITU)?_(PQ|HLG)'")
+                    }.getOrDefault("")
+                    val hdr = HdrDetection.parse(out)
+                    if (hdr != _hdr.value) Log.i(TAG, "HDR: $hdr")
+                    _hdr.value = hdr
+                }
+            } else {
+                _hdr.value = HdrMode.Sdr
+            }
+            val assigned = if (source is Source.App) colorStore.appProfile(source.packageName) else ColorProfile.Standard
+            val profile = ColorProfile.select(_hdr.value, assigned)
+            if (profile != _profile.value) {
+                Log.i(TAG, "Profile: $profile")
+                _profile.value = profile
+                settings = colorStore.load(profile)
             }
         }
 

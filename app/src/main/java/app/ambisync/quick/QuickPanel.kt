@@ -49,6 +49,7 @@ import app.ambisync.core.color.ColorSettings
 import app.ambisync.core.orchestrator.Override
 import app.ambisync.core.orchestrator.Source
 import app.ambisync.data.ColorStore
+import app.ambisync.ui.color.label
 import app.ambisync.service.SyncService
 import app.ambisync.sync.LightState
 import app.ambisync.sync.SyncController
@@ -103,7 +104,7 @@ class QuickPanel(private val service: AccessibilityService) {
     }
 
     fun show() {
-        color.value = ColorStore(service).load()
+        color.value = ColorStore(service).load(SyncController.profile.value)
         selected.intValue = 0
         if (SyncController.state.value is LightState.SyncBox) loadBoxValues()
         if (view == null) attach()
@@ -175,8 +176,9 @@ class QuickPanel(private val service: AccessibilityService) {
                 val snapped = ((next - row.min) / row.step).roundToInt() * row.step + row.min
                 val updated = row.set(color.value, snapped)
                 color.value = updated
-                ColorStore(service).save(updated)
-                SyncController.settings = updated
+                val profile = SyncController.profile.value
+                ColorStore(service).save(profile, updated)
+                SyncController.onProfileEdited(profile, updated)
             }
         }
     }
@@ -272,7 +274,9 @@ class QuickPanel(private val service: AccessibilityService) {
         ) {
             Text("AmbiSync", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
             Spacer(Modifier.height(6.dp))
-            Text(statusText(state, source), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val activeProfile by SyncController.profile.collectAsState()
+            androidx.compose.runtime.LaunchedEffect(activeProfile) { color.value = ColorStore(service).load(activeProfile) }
+            Text(statusText(state, source) + if (state is LightState.Streaming) " · Profil ${activeProfile.label()}" else "", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (colors.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

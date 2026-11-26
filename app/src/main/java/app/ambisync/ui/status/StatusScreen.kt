@@ -44,6 +44,7 @@ import app.ambisync.capture.CaptureState
 import app.ambisync.core.capture.Frame
 import app.ambisync.service.SyncService
 import app.ambisync.data.AppPrefs
+import app.ambisync.ui.color.label
 import app.ambisync.sync.LightState
 import app.ambisync.sync.SyncController
 import app.ambisync.core.orchestrator.Override
@@ -67,6 +68,8 @@ fun StatusScreen() {
     val source by SyncController.source.collectAsState()
     val override by SyncController.override.collectAsState()
     val playback by SyncController.playback.collectAsState()
+    val profile by SyncController.profile.collectAsState()
+    val hdr by SyncController.hdr.collectAsState()
     val primaryFocus = remember { FocusRequester() }
     // Re-focus when the button set changes (start button <-> override buttons).
     val autoFocus = LocalAutoFocus.current
@@ -99,6 +102,17 @@ fun StatusScreen() {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (light is LightState.Streaming) {
+                Text(
+                    "Farbprofil: ${profile.label()}" + when (hdr) {
+                        app.ambisync.core.color.HdrMode.Hdr10 -> " (HDR10 / Dolby Vision erkannt)"
+                        app.ambisync.core.color.HdrMode.Hlg -> " (HLG erkannt)"
+                        app.ambisync.core.color.HdrMode.Sdr -> ""
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Text(
                 "Aufnahme: " + describe(state),
                 style = MaterialTheme.typography.bodyMedium,

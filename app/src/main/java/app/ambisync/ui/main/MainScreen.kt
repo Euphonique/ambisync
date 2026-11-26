@@ -27,6 +27,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
 import androidx.tv.material3.ListItem
@@ -61,6 +66,16 @@ fun MainScreen(section: Section, onSectionChanged: (Section) -> Unit, onRunSetup
     val railFocus = remember { Section.entries.associateWith { FocusRequester() } }
     var railHasFocus by remember { mutableStateOf(true) }
 
+    // The content follows the rail with a short delay, so scrolling through the rail does not
+    // build every page on the way (some pages are expensive on TV hardware and made the rail stutter).
+    var shown by remember { mutableStateOf(section) }
+    LaunchedEffect(section) {
+        if (shown != section) {
+            kotlinx.coroutines.delay(CONTENT_DELAY_MS)
+            shown = section
+        }
+    }
+
     LaunchedEffect(Unit) {
         withFrameNanos { }
         runCatching { railFocus.getValue(section).requestFocus() }
@@ -84,7 +99,16 @@ fun MainScreen(section: Section, onSectionChanged: (Section) -> Unit, onRunSetup
                 .width(268.dp)
                 .fillMaxHeight()
                 .padding(start = 40.dp, end = 16.dp, top = 40.dp)
-                .onFocusChanged { railHasFocus = it.hasFocus },
+                .onFocusChanged { railHasFocus = it.hasFocus }
+                .onPreviewKeyEvent { e ->
+                    // ▶ before the delayed content switch happened: show the page first, enter with the next ▶.
+                    if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionRight && shown != section) {
+                        shown = section
+                        true
+                    } else {
+                        false
+                    }
+                },
         )
         Box(
             Modifier
@@ -95,7 +119,7 @@ fun MainScreen(section: Section, onSectionChanged: (Section) -> Unit, onRunSetup
         )
         Box(Modifier.weight(1f).fillMaxHeight()) {
             CompositionLocalProvider(LocalAutoFocus provides false) {
-                when (section) {
+                when (shown) {
                     Section.Status -> StatusScreen()
                     Section.Sources -> SourcesScreen()
                     Section.Behavior -> BehaviorScreen()
@@ -109,6 +133,8 @@ fun MainScreen(section: Section, onSectionChanged: (Section) -> Unit, onRunSetup
     }
 }
 
+private const val CONTENT_DELAY_MS = 150L
+
 @Composable
 private fun Rail(
     selected: Section,
@@ -119,7 +145,15 @@ private fun Rail(
 ) {
     val light by SyncController.state.collectAsState()
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text("AmbiSync", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onBackground)
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            androidx.compose.foundation.Image(
+                painter = androidx.compose.ui.res.painterResource(app.ambisync.R.drawable.ambisync_symbol),
+                contentDescription = null,
+                modifier = Modifier.size(width = 40.dp, height = 37.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Text("AmbiSync", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onBackground)
+        }
         Spacer(Modifier.height(4.dp))
         Row {
             val active = light is LightState.Streaming || light is LightState.SyncBox
