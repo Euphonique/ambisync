@@ -14,6 +14,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import app.ambisync.R
 import app.ambisync.capture.CaptureEngine
+import app.ambisync.sync.SyncPipeline
 
 /**
  * Foreground service hosting the capture pipeline (later also Hue streaming and the orchestrator).
@@ -38,10 +39,12 @@ class SyncService : Service() {
             },
         )
         CaptureEngine.start(this)
+        SyncPipeline.start(this)
         return START_STICKY
     }
 
     override fun onDestroy() {
+        SyncPipeline.stop()
         CaptureEngine.stop()
         super.onDestroy()
     }

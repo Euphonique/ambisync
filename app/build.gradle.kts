@@ -36,7 +36,7 @@ android {
 
     packaging {
         resources {
-            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "/META-INF/versions/9/OSGI-INF/MANIFEST.MF")
         }
     }
 }
@@ -88,6 +88,8 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.dadb)
+    implementation(libs.bouncycastle.tls)
+    implementation(libs.bouncycastle.prov)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

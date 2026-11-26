@@ -46,5 +46,14 @@ class HueStore(context: Context) {
             .apply()
     }
 
+    /** Selected entertainment area (id + name for display). */
+    var areaId: String?
+        get() = prefs.getString("area_id", null)
+        set(value) = prefs.edit().putString("area_id", value).apply()
+
+    var areaName: String?
+        get() = prefs.getString("area_name", null)
+        set(value) = prefs.edit().putString("area_name", value).apply()
+
     fun clear() = prefs.edit().clear().apply()
 }

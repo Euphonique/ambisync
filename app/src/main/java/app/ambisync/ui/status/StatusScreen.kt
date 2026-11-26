@@ -3,6 +3,7 @@ package app.ambisync.ui.status
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,6 +39,10 @@ import app.ambisync.capture.CaptureEngine
 import app.ambisync.capture.CaptureState
 import app.ambisync.core.capture.Frame
 import app.ambisync.service.SyncService
+import app.ambisync.sync.LightState
+import app.ambisync.sync.SyncPipeline
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.Color
 import java.nio.ByteBuffer
 import java.util.Locale
 
@@ -47,6 +52,8 @@ fun StatusScreen() {
     val state by CaptureEngine.state.collectAsState()
     val preview by CaptureEngine.preview.collectAsState()
     val log by CaptureEngine.log.collectAsState()
+    val light by SyncPipeline.state.collectAsState()
+    val colors by SyncPipeline.colors.collectAsState()
     val primaryFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { primaryFocus.requestFocus() }
 
@@ -69,6 +76,12 @@ fun StatusScreen() {
                 Spacer(Modifier.height(8.dp))
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                describe(light),
+                style = MaterialTheme.typography.titleMedium,
+                color = if (light is LightState.Error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
+            )
             Spacer(Modifier.height(24.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (state == CaptureState.Idle) {
@@ -116,6 +129,22 @@ fun StatusScreen() {
                     Text("Keine Aufnahme", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+            if (colors.isNotEmpty()) {
+                Spacer(Modifier.height(16.dp))
+                Text("Lampen", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    colors.forEach { c ->
+                        Box(
+                            Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(c.color.r, c.color.g, c.color.b))
+                                .border(1.dp, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(8.dp)),
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -136,6 +165,14 @@ private fun describe(state: CaptureState): String = when (state) {
         String.format(Locale.GERMANY, "Aufnahme läuft · %d×%d · %.0f fps", state.width, state.height, state.fps)
     }
     is CaptureState.Error -> "Fehler – neuer Versuch in ${state.retryInMs / 1000} s"
+}
+
+private fun describe(state: LightState): String = when (state) {
+    LightState.Off -> "Lampen aus"
+    LightState.NotConfigured -> "Lampen: Bridge oder Bereich nicht eingerichtet"
+    LightState.Starting -> "Verbinde mit Hue Bridge …"
+    is LightState.Streaming -> "Lampen: synchronisiert · ${state.areaName} · ${state.channels} Kanäle"
+    is LightState.Error -> "Lampen: ${state.message}"
 }
 
 private fun hint(state: CaptureState): String? = when (state) {

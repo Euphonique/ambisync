@@ -132,7 +132,7 @@ private fun StepContent(
 ) {
     val nextFocus = remember { FocusRequester() }
     // Steps with their own action (e.g. "Verbinden") gate the "Weiter" button.
-    var canProceed by remember(step) { mutableStateOf(step != SetupStep.Adb && step != SetupStep.Bridge) }
+    var canProceed by remember(step) { mutableStateOf(step !in setOf(SetupStep.Adb, SetupStep.Bridge, SetupStep.Area)) }
     LaunchedEffect(step, canProceed) { if (canProceed) nextFocus.requestFocus() }
 
     Column(modifier, verticalArrangement = Arrangement.Center) {
@@ -155,6 +155,10 @@ private fun StepContent(
         if (step == SetupStep.Bridge) {
             Spacer(Modifier.height(32.dp))
             BridgeStep(onPairedChanged = { canProceed = it })
+        }
+        if (step == SetupStep.Area) {
+            Spacer(Modifier.height(32.dp))
+            AreaStep(onSelectionChanged = { canProceed = it })
         }
         Spacer(Modifier.height(40.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {

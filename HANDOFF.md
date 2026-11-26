@@ -183,7 +183,10 @@ Standard-APIs, Erkennung zur Laufzeit und Einstellungen abfangen (siehe 5.6).
 | 0 | erledigt (DV-Profil-5-Test verschoben, keine Testdatei) |
 | 1 | erledigt: Helper liefert 160×90 @ 30 fps von HDMI, Plex (HDR), Startbildschirm |
 | 2 | **erledigt**: App verbindet sich per ADB mit `127.0.0.1:5555` (eigener Schlüssel, einmalige Freigabe), lädt den Helper aus ihren Assets hoch, startet ihn und empfängt Frames über `localabstract` durch den ADB-Tunnel. Läuft im Foreground Service auch im Hintergrund (HDMI im Vordergrund: 30 fps). |
-| 3 | begonnen: Bridge-Suche (mDNS, Fallback discovery.meethue.com) und Kopplung im Assistenten fertig; App-Key und Client-Key verschlüsselt (Android Keystore), Bridge-Zertifikat beim ersten Kontakt gepinnt. Offen: Bereichswahl, DTLS-Streaming, ColorEngine. |
+| 3 | **technisch fertig, visuelle Abnahme offen**: Bridge-Suche (mDNS, Fallback discovery.meethue.com) und Kopplung im Assistenten; Schlüssel verschlüsselt (Android Keystore), Bridge-Zertifikat gepinnt. Bereichswahl mit Positionsskizze (CLIP v2). ColorEngine in `core` (Letterbox-Erkennung, Zonen je Kanal mit Normierung pro Bereich, Mittelwert in linearem Licht, Sättigung/Helligkeit/Gamma, Glättung im Sende-Takt) mit Unit-Tests. HueStreamer: DTLS 1.2 PSK (BouncyCastle) auf UDP 2100, HueStream v2, 50 Hz. Getestet: Stream zu „TV-Bereich“ (Gradient-Strip, 7 Kanäle, Positionen ±0,4) läuft stabil, auch mit Plex im Vordergrund. |
+
+Bekannte Lücke bis Phase 4: Der Sync läuft immer, solange der Service läuft. Es gibt noch keine Abstimmung mit der Sync Box
+(beide würden denselben Bereich beanspruchen) und noch kein Umschalten nach Quelle.
 
 Assistent: Schritte „Debugging freigeben“ und „Hue Bridge koppeln“ funktionieren, inklusive Statusanzeigen
 (sucht / gefunden / Link-Taste drücken mit Countdown / verbunden). Statusseite mit Live-Vorschau der Aufnahme.
