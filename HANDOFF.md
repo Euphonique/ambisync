@@ -187,6 +187,13 @@ Standard-APIs, Erkennung zur Laufzeit und Einstellungen abfangen (siehe 5.6).
 
 | 4 | **erledigt**: Zustandsmaschine in `core` (`Orchestrator`, 2 s Entprellung, Override, Tests). Quellenerkennung herstellerunabhängig: Vordergrund-App per `UsageStatsManager` (Berechtigung per ADB `appops`), TV-App = Paket, das Passthrough-Eingänge öffnet, HDMI/Tuner über aktive Session in `dumpsys tv_input` + `TvInputInfo.TYPE_HDMI`, Standby über `PowerManager.isInteractive`. Sync-Box-Client (Suche `_huesync._tcp`, Kopplung, `syncActive`), Übergabe: Box aus → warten bis Bereich frei → eigener Stream; Box wird bei eigener Aufnahme alle 5 s geprüft. Ohne erreichbare Box übernimmt AmbiSync HDMI selbst. UI: Sync-Box- und Quellen-Schritt im Assistenten, Quellen-Seite, Status mit Quelle und Override (Automatisch / Immer an / Aus). Getestet am A80K: HDMI → Sync Box, Plex → AmbiSync, zurück zu HDMI → Sync Box, beide auf „TV-Bereich“, ohne Konflikt. |
 
+| 5 | **erledigt**: Verhalten je Situation einstellbar (Pause, Menü, nicht synchronisierte App, Fernseher aus): weiter synchronisieren / Licht halten / Zustand von vorher / aus / Hue-Szene. Wiedergabe-Erkennung über Media-Sessions, Rückfall auf den Audio-Player-Zustand der App (`dumpsys audio`: started / paused / idle), weil Plex nicht immer eine Session anlegt. Getestet: Pause → Licht gehalten, Plex-Menü → Sync, Standby → Zustand wiederhergestellt, Aufwachen → Sync läuft weiter. |
+| UI | Hauptmenü mit Seitenleiste (Status, Quellen, Verhalten, Farbe, Fernbedienung, Geräte, Einrichtung). Fernbedienungstasten über einen Accessibility-Dienst (per ADB aktiviert): Sync an/aus und Schnellmenü von rechts, auch während der Wiedergabe; bei HDMI über die Sync Box steuert das Menü Helligkeit/Intensität der Box. |
+
+Offen (Phase 6): Autostart nach TV-Neustart (`BOOT_COMPLETED`), längerer Standby / Sony-Tiefschlaf, Watchdog.
+Hinweis: Per ADB simulierte Tasten erreichen den AmbiSync-Tasten-Dienst nicht zuverlässig, weil Projectivy und
+Hue Shortcuts (ebenfalls Accessibility-Dienste) davor hängen; echte Fernbedienungstasten funktionieren.
+
 Geräte: Sync Box HSB1 (Firmware 3.6.0, API-Level 15) unter 192.168.10.30, nutzt ebenfalls „TV-Bereich“.
 Hinweis Sync-Box-API: `appSecret` bei der Registrierung muss genau 32 Byte (Base64) sein, sonst Code 15 „Invalid Value“;
 Code 16 „Invalid State“ heißt „Taste noch nicht gedrückt“.

@@ -11,6 +11,10 @@ data class SyncBoxExecution(
     val hdmiActive: Boolean,
     val mode: String,
     val hdmiSource: String,
+    /** 0..200, 100 is the box default. */
+    val brightness: Int = 100,
+    /** Intensity of the video mode: subtle, moderate, high, intense. */
+    val videoIntensity: String = "",
 )
 
 sealed interface RegisterResult {
@@ -67,11 +71,23 @@ class SyncBoxClient(val ip: String, pinnedSha256: String? = null, private val to
             hdmiActive = o.optBoolean("hdmiActive"),
             mode = o.optString("mode"),
             hdmiSource = o.optString("hdmiSource"),
+            brightness = o.optInt("brightness", 100),
+            videoIntensity = o.optJSONObject("video")?.optString("intensity").orEmpty(),
         )
     }
 
     fun setSyncActive(active: Boolean) {
         http.request("PUT", "/api/v1/execution", """{"syncActive":$active}""", auth())
+    }
+
+    fun setBrightness(value: Int) {
+        http.request("PUT", "/api/v1/execution", """{"brightness":${value.coerceIn(0, 200)}}""", auth())
+    }
+
+    /** [intensity] one of [INTENSITIES]; applies to the video mode used for HDMI. */
+    fun setVideoIntensity(intensity: String) {
+        require(intensity in INTENSITIES)
+        http.request("PUT", "/api/v1/execution", """{"video":{"intensity":"$intensity"}}""", auth())
     }
 
     /** Name of the entertainment area the box is configured to use, if it can be determined. */
@@ -83,6 +99,10 @@ class SyncBoxClient(val ip: String, pinnedSha256: String? = null, private val to
         // Fallback: the group marked active.
         return groups.keys().asSequence().mapNotNull { groups.optJSONObject(it) }
             .firstOrNull { it.optBoolean("active") }?.optString("name")
+    }
+
+    companion object {
+        val INTENSITIES = listOf("subtle", "moderate", "high", "intense")
     }
 
     private fun auth() = mapOf("Authorization" to "Bearer ${token ?: error("Sync Box not registered")}")

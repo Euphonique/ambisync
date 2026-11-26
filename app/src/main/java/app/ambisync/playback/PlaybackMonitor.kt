@@ -8,9 +8,11 @@ import android.util.Log
 import app.ambisync.core.orchestrator.Playback
 
 /**
- * Playback state per app from active media sessions (no Plex webhooks / Plex Pass needed).
- * Apps that never had a session report [Playback.Unknown]; apps that had one and dropped it
- * (e.g. Plex back in its menu) report [Playback.Stopped].
+ * Playback state per app (no Plex webhooks / Plex Pass needed):
+ * 1. active media sessions, if the app publishes one;
+ * 2. otherwise the app's audio players from `dumpsys audio` (started / paused). Plex, for example,
+ *    does not always publish a media session, but its AudioTrack reliably reports pause.
+ * Apps that were seen playing and then have neither report [Playback.Stopped] (e.g. Plex menu).
  */
 class PlaybackMonitor(private val context: Context, private val shell: (String) -> String) {
     private val sessions = context.getSystemService(MediaSessionManager::class.java)
@@ -25,9 +27,28 @@ class PlaybackMonitor(private val context: Context, private val shell: (String) 
             requestGrant()
             return fromDumpsys(packageName)
         }
-        if (states.isEmpty()) return if (packageName in seenWithSession) Playback.Stopped else Playback.Unknown
+        if (states.isNotEmpty()) {
+            seenWithSession += packageName
+            return states.map { map(it) }.minBy { it.ordinal }
+        }
+        fromAudio(packageName)?.let { return it }
+        return if (packageName in seenWithSession) Playback.Stopped else Playback.Unknown
+    }
+
+    /** Audio player states of the app, or null if it has no players. */
+    private fun fromAudio(packageName: String): Playback? {
+        val uid = runCatching { context.packageManager.getApplicationInfo(packageName, 0).uid }.getOrNull() ?: return null
+        val out = runCatching { shell("dumpsys audio | grep 'AudioPlaybackConfiguration' | grep 'u/pid:$uid/'") }.getOrNull()
+            ?: return null
+        val states = Regex("""state:(\w+)""").findAll(out).map { it.groupValues[1] }.toList()
+        if (states.isEmpty()) return null
         seenWithSession += packageName
-        return states.map { map(it) }.minBy { it.ordinal }
+        return when {
+            "started" in states -> Playback.Playing
+            // "idle": player kept but inactive, e.g. a paused video after the app was resumed.
+            "paused" in states || "idle" in states -> Playback.Paused
+            else -> Playback.Stopped
+        }
     }
 
     private fun requestGrant() {

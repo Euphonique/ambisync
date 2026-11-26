@@ -7,6 +7,10 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.WindowManager
+import android.util.Log
+import app.ambisync.syncbox.SyncBoxClient
+import app.ambisync.syncbox.SyncBoxStore
+import kotlin.concurrent.thread
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -67,10 +71,17 @@ class QuickPanel(private val service: AccessibilityService) {
     private val visible = mutableStateOf(false)
     private val selected = mutableIntStateOf(0)
     private val color = mutableStateOf(ColorSettings())
+    private val boxBrightness = mutableStateOf<Int?>(null)
+    private val boxIntensity = mutableStateOf<String?>(null)
 
     val isShowing: Boolean get() = view != null && visible.value
 
-    private val rows = listOf(
+    /** While HDMI runs through the Sync Box, the panel controls the box instead of AmbiSync's colours. */
+    private val boxRows = listOf(Row.Mode, Row.BoxBrightness, Row.BoxIntensity)
+
+    private fun currentRows(): List<Row> = if (SyncController.state.value is LightState.SyncBox) boxRows else colorRows
+
+    private val colorRows = listOf(
         Row.Mode,
         Row.Number("Helligkeit", 0.1f, 1f, 0.05f, { it.brightness }, { s, v -> s.copy(brightness = v) }, ::percent),
         Row.Number("Farbintensität", 0.5f, 2f, 0.05f, { it.saturation }, { s, v -> s.copy(saturation = v) }, ::percent),
@@ -94,6 +105,7 @@ class QuickPanel(private val service: AccessibilityService) {
     fun show() {
         color.value = ColorStore(service).load()
         selected.intValue = 0
+        if (SyncController.state.value is LightState.SyncBox) loadBoxValues()
         if (view == null) attach()
         visible.value = true
         scheduleHide()
@@ -124,7 +136,7 @@ class QuickPanel(private val service: AccessibilityService) {
         if (event.action != KeyEvent.ACTION_DOWN) return true
         when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_UP -> selected.intValue = (selected.intValue - 1).coerceAtLeast(0)
-            KeyEvent.KEYCODE_DPAD_DOWN -> selected.intValue = (selected.intValue + 1).coerceAtMost(rows.lastIndex)
+            KeyEvent.KEYCODE_DPAD_DOWN -> selected.intValue = (selected.intValue + 1).coerceAtMost(currentRows().lastIndex)
             KeyEvent.KEYCODE_DPAD_LEFT -> change(-1)
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> change(+1)
             KeyEvent.KEYCODE_BACK -> hide()
@@ -133,7 +145,20 @@ class QuickPanel(private val service: AccessibilityService) {
     }
 
     private fun change(dir: Int) {
-        when (val row = rows[selected.intValue]) {
+        val rows = currentRows()
+        when (val row = rows[selected.intValue.coerceAtMost(rows.lastIndex)]) {
+            Row.BoxBrightness -> {
+                val next = ((boxBrightness.value ?: 100) + dir * 10).coerceIn(0, 200)
+                boxBrightness.value = next
+                boxCommand { it.setBrightness(next) }
+            }
+            Row.BoxIntensity -> {
+                val all = SyncBoxClient.INTENSITIES
+                val i = all.indexOf(boxIntensity.value).coerceAtLeast(0)
+                val next = all[(i + dir).coerceIn(0, all.lastIndex)]
+                boxIntensity.value = next
+                boxCommand { it.setVideoIntensity(next) }
+            }
             Row.Mode -> {
                 val order = listOf(Override.Auto, Override.AlwaysOn, Override.Off)
                 if (SyncController.state.value == LightState.Off) {
@@ -153,6 +178,24 @@ class QuickPanel(private val service: AccessibilityService) {
                 ColorStore(service).save(updated)
                 SyncController.settings = updated
             }
+        }
+    }
+
+    private fun loadBoxValues() {
+        boxCommand { client ->
+            val e = client.execution()
+            handler.post {
+                boxBrightness.value = e.brightness
+                boxIntensity.value = e.videoIntensity.ifEmpty { null }
+            }
+        }
+    }
+
+    /** Sync Box calls go over the network: never on the main thread. */
+    private fun boxCommand(block: (SyncBoxClient) -> Unit) {
+        val box = SyncBoxStore(service).load() ?: return
+        thread(name = "ambisync-quick-box") {
+            runCatching { block(box.client()) }.onFailure { Log.w("AmbiSync", "Sync Box command failed", it) }
         }
     }
 
@@ -212,6 +255,12 @@ class QuickPanel(private val service: AccessibilityService) {
         val colors by SyncController.colors.collectAsState()
         val settings by color
         val sel by selected
+        val brightness by boxBrightness
+        val intensity by boxIntensity
+        val rows = if (state is LightState.SyncBox) boxRows else colorRows
+        androidx.compose.runtime.LaunchedEffect(state is LightState.SyncBox) {
+            if (state is LightState.SyncBox) loadBoxValues()
+        }
 
         Column(
             Modifier
@@ -236,18 +285,24 @@ class QuickPanel(private val service: AccessibilityService) {
             rows.forEachIndexed { i, row ->
                 val (title, value, fraction) = when (row) {
                     Row.Mode -> Triple("Sync", modeText(state, override), null)
+                    Row.BoxBrightness -> Triple(
+                        "Helligkeit (Box)",
+                        brightness?.let { "${(it / 2f).roundToInt()} %" } ?: "…",
+                        brightness?.let { it / 200f },
+                    )
+                    Row.BoxIntensity -> Triple("Intensität (Box)", intensity?.let { intensityLabel(it) } ?: "…", null)
                     is Row.Number -> {
                         val v = row.get(settings)
                         Triple(row.title, row.format(v), (v - row.min) / (row.max - row.min))
                     }
                 }
-                RowView(title, value, fraction, i == sel)
+                RowView(title, value, fraction, i == sel.coerceAtMost(rows.lastIndex))
                 Spacer(Modifier.height(8.dp))
             }
             Spacer(Modifier.weight(1f))
             if (state is LightState.SyncBox) {
                 Text(
-                    "HDMI läuft über die Sync Box – Farbwerte gelten für AmbiSync.",
+                    "HDMI läuft über die Sync Box – die Werte oben steuern die Box.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -283,6 +338,8 @@ class QuickPanel(private val service: AccessibilityService) {
 
     private sealed interface Row {
         data object Mode : Row
+        data object BoxBrightness : Row
+        data object BoxIntensity : Row
         class Number(
             val title: String,
             val min: Float,
@@ -310,6 +367,14 @@ class QuickPanel(private val service: AccessibilityService) {
             Override.AlwaysOn -> "Immer an"
             Override.Off -> "Aus"
         }
+
+    private fun intensityLabel(value: String) = when (value) {
+        "subtle" -> "Dezent"
+        "moderate" -> "Mittel"
+        "high" -> "Hoch"
+        "intense" -> "Intensiv"
+        else -> value
+    }
 
     private companion object {
         const val PANEL_WIDTH_DP = 400
