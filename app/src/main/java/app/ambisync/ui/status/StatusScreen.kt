@@ -43,6 +43,7 @@ import app.ambisync.capture.CaptureEngine
 import app.ambisync.capture.CaptureState
 import app.ambisync.core.capture.Frame
 import app.ambisync.service.SyncService
+import app.ambisync.data.AppPrefs
 import app.ambisync.sync.LightState
 import app.ambisync.sync.SyncController
 import app.ambisync.core.orchestrator.Override
@@ -125,11 +126,13 @@ fun StatusScreen() {
                 Spacer(Modifier.height(12.dp))
                 OutlinedButton(onClick = { refocus = true; SyncService.stop(context) }) { Text("Lichtsync beenden") }
             }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(16.dp))
+            AutoStartToggle()
+            Spacer(Modifier.height(16.dp))
             Text("Protokoll", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground)
             Spacer(Modifier.height(8.dp))
             Column {
-                log.takeLast(6).forEach {
+                log.takeLast(4).forEach {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
             }
@@ -178,6 +181,25 @@ fun StatusScreen() {
             }
         }
     }
+}
+
+/** "Automatisch starten" switch, persisted in [AppPrefs]. */
+@Composable
+private fun AutoStartToggle() {
+    val context = LocalContext.current
+    val prefs = remember { AppPrefs(context) }
+    var enabled by remember { mutableStateOf(prefs.autoStart) }
+    androidx.tv.material3.ListItem(
+        selected = false,
+        onClick = {
+            enabled = !enabled
+            prefs.autoStart = enabled
+        },
+        headlineContent = { Text("Automatisch starten") },
+        supportingContent = { Text("Nach dem Einschalten des Fernsehers und nach Updates") },
+        trailingContent = { androidx.tv.material3.Switch(checked = enabled, onCheckedChange = null) },
+        modifier = Modifier.width(360.dp),
+    )
 }
 
 private fun Frame.toBitmap(): Bitmap =

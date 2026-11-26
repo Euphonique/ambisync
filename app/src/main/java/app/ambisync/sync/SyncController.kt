@@ -51,6 +51,7 @@ sealed interface LightState {
 object SyncController {
     private const val TAG = "AmbiSync"
     private const val LOOP_MS = 500L
+    private const val STANDBY_LOOP_MS = 2_000L
 
     private val _state = MutableStateFlow<LightState>(LightState.Off)
     val state: StateFlow<LightState> = _state.asStateFlow()
@@ -82,6 +83,12 @@ object SyncController {
         runner = Runner(context.applicationContext).also { it.start() }
     }
 
+    /** False if the controller loop has not completed a tick for a while (stuck or crashed). */
+    fun isHealthy(): Boolean {
+        val r = runner ?: return false
+        return System.currentTimeMillis() - r.lastBeat < 60_000
+    }
+
     @Synchronized
     fun stop() {
         runner?.stop()
@@ -99,6 +106,7 @@ object SyncController {
 
     private class Runner(private val context: Context) {
         @Volatile private var active = true
+        @Volatile var lastBeat = System.currentTimeMillis()
         private lateinit var worker: Thread
 
         private val hueStore = HueStore(context)
@@ -133,10 +141,21 @@ object SyncController {
         private fun loop() {
             val detector = SourceDetector(context)
             val playbackMonitor = PlaybackMonitor(context, detector::shell)
+            // Keep Sony's background optimisation from killing the service (persists, needs shell).
+            runCatching { detector.shell("dumpsys deviceidle whitelist +${context.packageName}") }
             try {
                 while (active) {
-                    tick(detector, playbackMonitor)
-                    Thread.sleep(LOOP_MS)
+                    try {
+                        tick(detector, playbackMonitor)
+                    } catch (e: InterruptedException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // Never let one bad tick end the loop; the next tick starts fresh.
+                        Log.e(TAG, "Controller tick failed", e)
+                    }
+                    lastBeat = System.currentTimeMillis()
+                    // Nothing to do while the TV is off: poll less often.
+                    Thread.sleep(if (_source.value == Source.Standby) STANDBY_LOOP_MS else LOOP_MS)
                 }
             } catch (_: InterruptedException) {
             } finally {

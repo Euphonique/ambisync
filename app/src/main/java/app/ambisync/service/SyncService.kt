@@ -13,6 +13,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import app.ambisync.R
+import app.ambisync.data.AppPrefs
 import app.ambisync.sync.SyncController
 
 /**
@@ -38,10 +39,26 @@ class SyncService : Service() {
             },
         )
         SyncController.start(this)
+        handler.removeCallbacks(watchdog)
+        handler.postDelayed(watchdog, WATCHDOG_MS)
         return START_STICKY
     }
 
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val watchdog = object : Runnable {
+        override fun run() {
+            // The controller loop beats every tick; restart it if it got stuck or died.
+            if (!SyncController.isHealthy()) {
+                android.util.Log.w("AmbiSync", "Watchdog: controller not healthy, restarting")
+                SyncController.stop()
+                SyncController.start(this@SyncService)
+            }
+            handler.postDelayed(this, WATCHDOG_MS)
+        }
+    }
+
     override fun onDestroy() {
+        handler.removeCallbacks(watchdog)
         SyncController.stop()
         super.onDestroy()
     }
@@ -64,13 +81,30 @@ class SyncService : Service() {
         private const val CHANNEL_ID = "sync"
         private const val NOTIFICATION_ID = 1
         private const val ACTION_STOP = "app.ambisync.STOP"
+        private const val WATCHDOG_MS = 30_000L
 
+        /** User wants the sync running: start and remember it for autostart. */
         fun start(context: Context) {
-            ContextCompat.startForegroundService(context, Intent(context, SyncService::class.java))
+            AppPrefs(context).syncEnabled = true
+            startInternal(context)
         }
 
+        /** User ends the sync: stop and do not autostart until started again. */
         fun stop(context: Context) {
+            AppPrefs(context).syncEnabled = false
             context.stopService(Intent(context, SyncService::class.java))
+        }
+
+        /** Automatic start (boot, update, key service) without touching the user's choice. */
+        fun startIfEnabled(context: Context): Boolean {
+            if (!AppPrefs(context).shouldAutoStart()) return false
+            return runCatching { startInternal(context) }
+                .onFailure { android.util.Log.w("AmbiSync", "Autostart failed", it) }
+                .isSuccess
+        }
+
+        private fun startInternal(context: Context) {
+            ContextCompat.startForegroundService(context, Intent(context, SyncService::class.java))
         }
     }
 }

@@ -6,6 +6,7 @@ import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.widget.Toast
 import app.ambisync.quick.QuickPanel
+import app.ambisync.service.SyncService
 
 /**
  * Listens for the mapped remote keys system-wide: toggles the sync or opens the quick menu.
@@ -17,6 +18,8 @@ class RemoteKeyService : AccessibilityService() {
     override fun onServiceConnected() {
         RemoteKeys.load(this)
         panel = QuickPanel(this).also { it.prewarm() }
+        // The system binds this service early after boot; use that as an additional autostart path.
+        SyncService.startIfEnabled(this)
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
