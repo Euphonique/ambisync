@@ -1,0 +1,98 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+}
+
+android {
+    namespace = "app.ambisync"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "app.ambisync"
+        // Android 8.0: covers practically all Android TV / Google TV devices in use.
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 1
+        versionName = "0.1.0"
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        compose = true
+    }
+
+    packaging {
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+    }
+}
+
+/**
+ * Copies the capture helper APK into the app's assets as `ambisync-helper.jar`.
+ * The app pushes it to /data/local/tmp at runtime and starts it via ADB.
+ */
+abstract class BundleCaptureHelper : DefaultTask() {
+    @get:InputDirectory
+    abstract val apkDir: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val apk = apkDir.get().asFile.listFiles { f -> f.extension == "apk" }?.singleOrNull()
+            ?: error("Capture helper APK not found in ${apkDir.get().asFile}")
+        val out = outputDir.get().asFile
+        out.deleteRecursively()
+        out.mkdirs()
+        apk.copyTo(File(out, "ambisync-helper.jar"))
+    }
+}
+
+val bundleCaptureHelper = tasks.register<BundleCaptureHelper>("bundleCaptureHelper") {
+    dependsOn(":capture-helper:assembleRelease")
+    apkDir.set(project(":capture-helper").layout.buildDirectory.dir("outputs/apk/release"))
+    outputDir.set(layout.buildDirectory.dir("generated/helperAssets"))
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(bundleCaptureHelper, BundleCaptureHelper::outputDir)
+    }
+}
+
+dependencies {
+    implementation(project(":core"))
+
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.dadb)
+
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.ui)
+    implementation(libs.compose.foundation)
+    implementation(libs.compose.ui.tooling.preview)
+    implementation(libs.tv.material)
+    debugImplementation(libs.compose.ui.tooling)
+}

@@ -1,0 +1,50 @@
+package app.ambisync.hue
+
+import android.content.Context
+import app.ambisync.data.SecretBox
+
+/** A bridge the app is paired with. [appKey] and [clientKey] are secrets. */
+data class PairedBridge(
+    val id: String,
+    val ip: String,
+    val name: String,
+    /** SHA-256 of the bridge's TLS certificate, pinned at pairing time. */
+    val certSha256: String,
+    val appKey: String,
+    val clientKey: String,
+)
+
+/** Persists the paired bridge; secrets are encrypted with a Keystore key. */
+class HueStore(context: Context) {
+    private val prefs = context.getSharedPreferences("hue", Context.MODE_PRIVATE)
+    private val box = SecretBox()
+
+    fun load(): PairedBridge? {
+        val id = prefs.getString("id", null) ?: return null
+        return try {
+            PairedBridge(
+                id = id,
+                ip = prefs.getString("ip", null) ?: return null,
+                name = prefs.getString("name", "") ?: "",
+                certSha256 = prefs.getString("cert", "") ?: "",
+                appKey = box.decrypt(prefs.getString("app_key", null) ?: return null),
+                clientKey = box.decrypt(prefs.getString("client_key", null) ?: return null),
+            )
+        } catch (e: Exception) {
+            null // Keystore key lost (e.g. app data restored elsewhere): pair again.
+        }
+    }
+
+    fun save(bridge: PairedBridge) {
+        prefs.edit()
+            .putString("id", bridge.id)
+            .putString("ip", bridge.ip)
+            .putString("name", bridge.name)
+            .putString("cert", bridge.certSha256)
+            .putString("app_key", box.encrypt(bridge.appKey))
+            .putString("client_key", box.encrypt(bridge.clientKey))
+            .apply()
+    }
+
+    fun clear() = prefs.edit().clear().apply()
+}

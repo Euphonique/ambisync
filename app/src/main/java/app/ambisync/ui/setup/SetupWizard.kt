@@ -1,0 +1,172 @@
+package app.ambisync.ui.setup
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Button
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.OutlinedButton
+import androidx.tv.material3.Text
+
+/**
+ * Steps of the first-run setup. Content is placeholder text for now; each step gets its
+ * real implementation in the phase that builds the underlying component.
+ */
+private enum class SetupStep(val title: String, val description: String, val optional: Boolean = false) {
+    Welcome(
+        "Willkommen",
+        "AmbiSync lässt deine Philips-Hue-Lampen die Farben vom Fernsehbild übernehmen – " +
+            "für TV-Apps wie Plex oder YouTube und für HDMI-Geräte.",
+    ),
+    Adb(
+        "Debugging freigeben",
+        "AmbiSync nutzt Netzwerk-Debugging (ADB) des Fernsehers, um das Bild abzugreifen. " +
+            "Nach „Verbinden“ erscheint eine Abfrage – bitte „Immer zulassen“ wählen.",
+    ),
+    Bridge(
+        "Hue Bridge koppeln",
+        "AmbiSync sucht die Bridge im Netzwerk. Wähle „Kopplung starten“ und drücke dann " +
+            "innerhalb von 30 Sekunden die runde Link-Taste oben auf der Bridge.",
+    ),
+    Area(
+        "Entertainment-Bereich wählen",
+        "Wähle den Entertainment-Bereich, den AmbiSync steuern soll. Die Lampen und ihre Positionen " +
+            "kommen aus der Hue-App; die Position bestimmt, welcher Bildrand eine Lampe steuert.",
+    ),
+    SyncBox(
+        "Hue Sync Box (optional)",
+        "Hast du eine Sync Box, übernimmt sie HDMI-Quellen. Ohne Sync Box synct AmbiSync HDMI selbst.",
+        optional = true,
+    ),
+    Sources(
+        "Quellen",
+        "Lege fest, welche Apps und Eingänge synchronisiert werden.",
+    ),
+    Done(
+        "Fertig",
+        "Alles eingerichtet. Du kannst die Einstellungen jederzeit wieder ändern.",
+    ),
+}
+
+@Composable
+fun SetupWizard(onFinished: () -> Unit) {
+    var index by rememberSaveable { mutableIntStateOf(0) }
+    val steps = SetupStep.entries
+    val step = steps[index]
+    val isLast = index == steps.lastIndex
+
+    Row(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = 58.dp, vertical = 40.dp),
+    ) {
+        StepRail(steps, index, Modifier.width(260.dp).fillMaxHeight())
+        Spacer(Modifier.width(48.dp))
+        StepContent(
+            step = step,
+            isFirst = index == 0,
+            isLast = isLast,
+            onBack = { index-- },
+            onNext = { if (isLast) onFinished() else index++ },
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+        )
+    }
+}
+
+@Composable
+private fun StepRail(steps: List<SetupStep>, current: Int, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Text(
+            "Einrichtung",
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        Spacer(Modifier.height(8.dp))
+        steps.forEachIndexed { i, s ->
+            val color = when {
+                i == current -> MaterialTheme.colorScheme.primary
+                i < current -> MaterialTheme.colorScheme.onBackground
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(10.dp).background(color, CircleShape))
+                Spacer(Modifier.width(14.dp))
+                Text(s.title, style = MaterialTheme.typography.bodyLarge, color = color)
+            }
+        }
+    }
+}
+
+@Composable
+private fun StepContent(
+    step: SetupStep,
+    isFirst: Boolean,
+    isLast: Boolean,
+    onBack: () -> Unit,
+    onNext: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val nextFocus = remember { FocusRequester() }
+    // Steps with their own action (e.g. "Verbinden") gate the "Weiter" button.
+    var canProceed by remember(step) { mutableStateOf(step != SetupStep.Adb && step != SetupStep.Bridge) }
+    LaunchedEffect(step, canProceed) { if (canProceed) nextFocus.requestFocus() }
+
+    Column(modifier, verticalArrangement = Arrangement.Center) {
+        Text(
+            step.title,
+            style = MaterialTheme.typography.displaySmall,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        Spacer(Modifier.height(20.dp))
+        Text(
+            step.description,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(640.dp),
+        )
+        if (step == SetupStep.Adb) {
+            Spacer(Modifier.height(32.dp))
+            AdbStep(onConnected = { canProceed = true })
+        }
+        if (step == SetupStep.Bridge) {
+            Spacer(Modifier.height(32.dp))
+            BridgeStep(onPairedChanged = { canProceed = it })
+        }
+        Spacer(Modifier.height(40.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (!isFirst) {
+                OutlinedButton(onClick = onBack) { Text("Zurück") }
+            }
+            if (step.optional) {
+                OutlinedButton(onClick = onNext) { Text("Überspringen") }
+            }
+            Button(onClick = onNext, enabled = canProceed, modifier = Modifier.focusRequester(nextFocus)) {
+                Text(if (isLast) "Los geht's" else "Weiter")
+            }
+        }
+    }
+}

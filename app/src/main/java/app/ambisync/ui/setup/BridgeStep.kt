@@ -1,0 +1,190 @@
+package app.ambisync.ui.setup
+
+import android.os.Build
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Button
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.OutlinedButton
+import androidx.tv.material3.Text
+import app.ambisync.hue.BridgeDiscovery
+import app.ambisync.hue.BridgeInfo
+import app.ambisync.hue.HueBridgeClient
+import app.ambisync.hue.HueStore
+import app.ambisync.hue.PairResult
+import app.ambisync.hue.PairedBridge
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private const val PAIRING_SECONDS = 30
+
+private class Candidate(val client: HueBridgeClient, val info: BridgeInfo)
+
+private sealed interface BridgeUi {
+    data object Searching : BridgeUi
+    data object NotFound : BridgeUi
+    data class Found(val candidates: List<Candidate>, val selected: Int = 0) : BridgeUi
+    data class WaitingForLink(val candidate: Candidate, val secondsLeft: Int, val others: List<Candidate>) : BridgeUi
+    data class Paired(val bridge: PairedBridge) : BridgeUi
+    data class Failed(val message: String, val candidates: List<Candidate>) : BridgeUi
+}
+
+/**
+ * Bridge setup: search automatically, let the user start pairing explicitly (so they know when to
+ * press the link button), then show the result.
+ */
+@Composable
+fun BridgeStep(onPairedChanged: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    val store = remember { HueStore(context) }
+    val scope = rememberCoroutineScope()
+    var ui by remember { mutableStateOf<BridgeUi>(store.load()?.let { BridgeUi.Paired(it) } ?: BridgeUi.Searching) }
+    var job by remember { mutableStateOf<Job?>(null) }
+    val actionFocus = remember { FocusRequester() }
+
+    fun search() {
+        job?.cancel()
+        onPairedChanged(false)
+        ui = BridgeUi.Searching
+        job = scope.launch {
+            val found = BridgeDiscovery(context).discover()
+            // Ask each candidate for its name; this also verifies it is a bridge.
+            val candidates = withContext(Dispatchers.IO) {
+                found.mapNotNull { d ->
+                    runCatching { HueBridgeClient(d.ip).let { Candidate(it, it.info()) } }.getOrNull()
+                }
+            }
+            ui = if (candidates.isEmpty()) BridgeUi.NotFound else BridgeUi.Found(candidates)
+        }
+    }
+
+    fun pair(candidate: Candidate, others: List<Candidate>) {
+        job?.cancel()
+        job = scope.launch {
+            val deviceType = "ambisync#" + Build.MODEL.replace(Regex("[^A-Za-z0-9 _-]"), "").take(19)
+            for (left in PAIRING_SECONDS downTo 1) {
+                ui = BridgeUi.WaitingForLink(candidate, left, others)
+                val result = withContext(Dispatchers.IO) {
+                    runCatching { candidate.client.pair(deviceType) }.getOrElse { PairResult.Error(it.message ?: "Netzwerkfehler") }
+                }
+                when (result) {
+                    is PairResult.Success -> {
+                        val bridge = PairedBridge(
+                            id = candidate.info.id,
+                            ip = candidate.client.ip,
+                            name = candidate.info.name,
+                            certSha256 = candidate.client.certSha256 ?: "",
+                            appKey = result.appKey,
+                            clientKey = result.clientKey,
+                        )
+                        store.save(bridge)
+                        ui = BridgeUi.Paired(bridge)
+                        onPairedChanged(true)
+                        return@launch
+                    }
+                    is PairResult.Error -> {
+                        ui = BridgeUi.Failed(result.message, others)
+                        return@launch
+                    }
+                    PairResult.LinkButtonNotPressed -> delay(1_000)
+                }
+            }
+            ui = BridgeUi.Failed("Die Link-Taste wurde nicht rechtzeitig gedrückt.", others)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (ui is BridgeUi.Paired) onPairedChanged(true) else search()
+    }
+    LaunchedEffect(ui::class) { runCatching { actionFocus.requestFocus() } }
+
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.width(680.dp)) {
+        when (val s = ui) {
+            BridgeUi.Searching -> Status("Suche nach Hue Bridges im Netzwerk …")
+
+            BridgeUi.NotFound -> {
+                Status("Keine Hue Bridge gefunden. Ist der Fernseher im selben Netzwerk wie die Bridge?", error = true)
+                Button(onClick = { search() }, modifier = Modifier.focusRequester(actionFocus)) { Text("Erneut suchen") }
+            }
+
+            is BridgeUi.Found -> {
+                val selected = s.candidates[s.selected]
+                if (s.candidates.size == 1) {
+                    Status("Bridge gefunden: ${selected.label()}", ok = true)
+                } else {
+                    Status("${s.candidates.size} Bridges gefunden – bitte auswählen:", ok = true)
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        s.candidates.forEachIndexed { i, c ->
+                            val select = { ui = s.copy(selected = i) }
+                            if (i == s.selected) Button(onClick = select) { Text(c.label()) }
+                            else OutlinedButton(onClick = select) { Text(c.label()) }
+                        }
+                    }
+                }
+                Button(onClick = { pair(selected, s.candidates) }, modifier = Modifier.focusRequester(actionFocus)) {
+                    Text("Kopplung starten")
+                }
+            }
+
+            is BridgeUi.WaitingForLink -> {
+                Status(
+                    "Jetzt die runde Link-Taste oben auf der Bridge „${s.candidate.info.name}“ drücken … " +
+                        "noch ${s.secondsLeft} s",
+                    ok = true,
+                )
+                OutlinedButton(
+                    onClick = { job?.cancel(); ui = BridgeUi.Found(s.others, s.others.indexOf(s.candidate).coerceAtLeast(0)) },
+                    modifier = Modifier.focusRequester(actionFocus),
+                ) { Text("Abbrechen") }
+            }
+
+            is BridgeUi.Paired -> {
+                Status("✓ Verbunden mit „${s.bridge.name}“ (${s.bridge.ip})", ok = true)
+                OutlinedButton(onClick = { store.clear(); search() }) { Text("Neu koppeln") }
+            }
+
+            is BridgeUi.Failed -> {
+                Status(s.message, error = true)
+                Button(
+                    onClick = { if (s.candidates.isEmpty()) search() else ui = BridgeUi.Found(s.candidates) },
+                    modifier = Modifier.focusRequester(actionFocus),
+                ) { Text("Erneut versuchen") }
+            }
+        }
+    }
+}
+
+private fun Candidate.label() = "${info.name} · ${client.ip}"
+
+@Composable
+private fun Status(text: String, ok: Boolean = false, error: Boolean = false) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleMedium,
+        color = when {
+            error -> MaterialTheme.colorScheme.error
+            ok -> MaterialTheme.colorScheme.secondary
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        },
+    )
+    Spacer(Modifier.height(0.dp))
+}
