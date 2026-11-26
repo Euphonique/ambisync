@@ -71,6 +71,10 @@ fun MainScreen(
 ) {
     val railFocus = remember { Section.entries.associateWith { FocusRequester() } }
     var railHasFocus by remember { mutableStateOf(true) }
+    // The page only changes when the user moves up/down *within* the rail. Focus can also land in
+    // the rail by itself (a focused button in a page disappears or gets disabled); then the page
+    // must stay. [railNavAt] is the time of the last ▲/▼ pressed while the rail had focus.
+    val railNavAt = remember { longArrayOf(0L) }
 
     // The content follows the rail with a short delay, so scrolling through the rail does not
     // build every page on the way (some pages are expensive on TV hardware and made the rail stutter).
@@ -94,12 +98,26 @@ fun MainScreen(
     Row(
         Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(MaterialTheme.colorScheme.background)
+            .onPreviewKeyEvent { e ->
+                if (e.type == KeyEventType.KeyDown && railHasFocus && (e.key == Key.DirectionUp || e.key == Key.DirectionDown)) {
+                    railNavAt[0] = android.os.SystemClock.uptimeMillis()
+                }
+                false
+            },
     ) {
         Rail(
             selected = section,
             focusRequesters = railFocus,
-            onFocused = onSectionChanged,
+            onFocused = { s ->
+                if (android.os.SystemClock.uptimeMillis() - railNavAt[0] < 500) {
+                    onSectionChanged(s)
+                } else if (s != section) {
+                    // Focus arrived from elsewhere (fallback, ◀ from the page): keep the page and
+                    // put the focus on its rail entry.
+                    runCatching { railFocus.getValue(section).requestFocus() }
+                }
+            },
             onClick = { if (it == Section.Setup) onRunSetup() },
             modifier = Modifier
                 .width(268.dp)

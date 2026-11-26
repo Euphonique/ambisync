@@ -112,39 +112,45 @@ fun SyncBoxStep() {
     LaunchedEffect(ui::class) { if (autoFocus) runCatching { actionFocus.requestFocus() } }
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.widthIn(max = 680.dp)) {
-        when (val s = ui) {
-            BoxUi.Searching -> StatusLine(tr("Suche nach Hue Sync Box …", "Searching for Hue Sync Box …"))
+        // One action button for all states, always at the same place in the tree: when its label
+        // changes (e.g. "Kopplung starten" -> "Abbrechen") it keeps the focus. Separate buttons
+        // per state lose the focus, which made the page jump away and cancel the pairing.
+        val action: Pair<String, () -> Unit>? = when (val s = ui) {
+            BoxUi.Searching -> {
+                StatusLine(tr("Suche nach Hue Sync Box …", "Searching for Hue Sync Box …"))
+                null
+            }
             BoxUi.NotFound -> {
                 StatusLine(tr("Keine Sync Box gefunden. Ohne Sync Box synct AmbiSync HDMI selbst.", "No Sync Box found. Without a Sync Box, AmbiSync syncs HDMI itself."))
-                OutlinedButton(onClick = { search() }) { Text(tr("Erneut suchen", "Search again")) }
+                tr("Erneut suchen", "Search again") to { search() }
             }
             is BoxUi.Found -> {
-                StatusLine(tr("Sync Box gefunden: ${s.box.info.name} · ${s.box.client.ip}", "Sync Box found: ${s.box.info.name} · ${s.box.client.ip}"), ok = true)
-                Button(onClick = { pair(s.box) }, modifier = Modifier.focusRequester(actionFocus)) { Text(tr("Kopplung starten", "Start pairing")) }
+                // Neutral colour on purpose: found is not paired yet.
+                StatusLine(tr("Gefunden: ${s.box.info.name} · ${s.box.client.ip} – noch nicht gekoppelt", "Found: ${s.box.info.name} · ${s.box.client.ip} – not paired yet"))
+                StatusLine(tr("Wähle „Kopplung starten“ und halte dann die Taste an der Box gedrückt.", "Choose “Start pairing”, then hold the button on the box."))
+                tr("Kopplung starten", "Start pairing") to { pair(s.box) }
             }
             is BoxUi.WaitingForButton -> {
                 StatusLine(
                     tr("Jetzt die Taste an der Sync Box gedrückt halten, bis die LED grün blinkt (ca. 3 s) … noch ${s.secondsLeft} s", "Now hold the button on the Sync Box until the LED blinks green (about 3 s) … ${s.secondsLeft} s left"),
                     ok = true,
                 )
-                OutlinedButton(onClick = { job?.cancel(); ui = BoxUi.Found(s.box) }, modifier = Modifier.focusRequester(actionFocus)) {
-                    Text(tr("Abbrechen", "Cancel"))
-                }
+                tr("Abbrechen", "Cancel") to { job?.cancel(); ui = BoxUi.Found(s.box) }
             }
             is BoxUi.Paired -> {
                 StatusLine(tr("✓ Verbunden mit „${s.box.name}“ (${s.box.ip})", "✓ Connected to “${s.box.name}” (${s.box.ip})"), ok = true)
                 s.areaName?.let {
                     StatusLine(tr("Die Sync Box nutzt den Entertainment-Bereich „$it“. AmbiSync übergibt bei HDMI an die Box.", "The Sync Box uses the entertainment area “$it”. AmbiSync hands HDMI over to the box."))
                 }
-                OutlinedButton(onClick = { store.clear(); search() }) { Text(tr("Entkoppeln", "Unpair")) }
+                tr("Entkoppeln", "Unpair") to { store.clear(); search() }
             }
             is BoxUi.Failed -> {
                 StatusLine(s.message, error = true)
-                Button(
-                    onClick = { if (s.box != null) ui = BoxUi.Found(s.box) else search() },
-                    modifier = Modifier.focusRequester(actionFocus),
-                ) { Text(tr("Erneut versuchen", "Try again")) }
+                tr("Erneut versuchen", "Try again") to { if (s.box != null) ui = BoxUi.Found(s.box) else search() }
             }
+        }
+        if (action != null) {
+            Button(onClick = action.second, modifier = Modifier.focusRequester(actionFocus)) { Text(action.first) }
         }
     }
 }

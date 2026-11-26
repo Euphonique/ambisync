@@ -15,13 +15,28 @@ android {
         // Android 8.0: covers practically all Android TV / Google TV devices in use.
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 6
+        versionName = "1.0.4"
+    }
+
+    // Release key lives outside the repo; paths/passwords come from ~/.gradle/gradle.properties.
+    val keystore = providers.gradleProperty("AMBISYNC_KEYSTORE").orNull
+    signingConfigs {
+        if (keystore != null) {
+            create("release") {
+                storeFile = file(keystore)
+                storePassword = providers.gradleProperty("AMBISYNC_KEYSTORE_PASSWORD").get()
+                keyAlias = providers.gradleProperty("AMBISYNC_KEY_ALIAS").get()
+                keyPassword = providers.gradleProperty("AMBISYNC_KEY_PASSWORD").get()
+            }
+        }
     }
 
     buildTypes {
         release {
+            // No shrinking: hidden APIs, reflection and BouncyCastle would need careful keep rules.
             isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 

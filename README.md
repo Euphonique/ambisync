@@ -35,6 +35,17 @@ SECONDS_TO_RECORD=30 scripts/helper-spike.sh plex
 
 Standardgerät ist `192.168.10.10:5555`, ein anderes über `ANDROID_SERIAL=…`.
 
+## Release bauen
+
+```bash
+scripts/build-release.sh   # -> dist/AmbiSync-<version>.apk, signiert mit dem Release-Schlüssel
+```
+
+Der Schlüssel liegt außerhalb des Repos (`~/.android/ambisync-release.jks`), Pfad und Passwörter in
+`~/.gradle/gradle.properties` (`AMBISYNC_KEYSTORE`, `AMBISYNC_KEYSTORE_PASSWORD`, `AMBISYNC_KEY_ALIAS`,
+`AMBISYNC_KEY_PASSWORD`). Ohne Schlüssel lassen sich Updates nicht über installierte Versionen spielen.
+Versionsnummer: `versionCode`/`versionName` in `app/build.gradle.kts`.
+
 ## App installieren
 
 ```bash

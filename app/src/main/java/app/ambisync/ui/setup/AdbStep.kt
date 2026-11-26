@@ -69,8 +69,8 @@ fun AdbStep(onConnected: () -> Unit) {
 
     Column {
         Button(
-            onClick = { connect() },
-            enabled = check != AdbCheck.Running,
+            // Not disabled while running (a disabled button loses the focus); repeated clicks are ignored.
+            onClick = { if (check != AdbCheck.Running) connect() },
             modifier = Modifier.focusRequester(buttonFocus),
         ) {
             Text(if (check is AdbCheck.Failed) tr("Erneut versuchen", "Try again") else tr("Verbinden", "Connect"))

@@ -121,20 +121,26 @@ fun BridgeStep(onPairedChanged: (Boolean) -> Unit) {
     LaunchedEffect(ui::class) { if (autoFocus) runCatching { actionFocus.requestFocus() } }
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.widthIn(max = 680.dp)) {
-        when (val s = ui) {
-            BridgeUi.Searching -> Status(tr("Suche nach Hue Bridges im Netzwerk …", "Searching for Hue Bridges in the network …"))
+        // One action button for all states at a fixed place in the tree, so it keeps the focus
+        // when its label changes (see SyncBoxStep for the reason).
+        val action: Pair<String, () -> Unit>? = when (val s = ui) {
+            BridgeUi.Searching -> {
+                Status(tr("Suche nach Hue Bridges im Netzwerk …", "Searching for Hue Bridges in the network …"))
+                null
+            }
 
             BridgeUi.NotFound -> {
                 Status(tr("Keine Hue Bridge gefunden. Ist der Fernseher im selben Netzwerk wie die Bridge?", "No Hue Bridge found. Is the TV in the same network as the bridge?"), error = true)
-                Button(onClick = { search() }, modifier = Modifier.focusRequester(actionFocus)) { Text(tr("Erneut suchen", "Search again")) }
+                tr("Erneut suchen", "Search again") to { search() }
             }
 
             is BridgeUi.Found -> {
                 val selected = s.candidates[s.selected]
                 if (s.candidates.size == 1) {
-                    Status(tr("Bridge gefunden: ${selected.label()}", "Bridge found: ${selected.label()}"), ok = true)
+                    // Neutral colour on purpose: found is not paired yet.
+                    Status(tr("Gefunden: ${selected.label()} – noch nicht gekoppelt", "Found: ${selected.label()} – not paired yet"))
                 } else {
-                    Status(tr("${s.candidates.size} Bridges gefunden – bitte auswählen:", "${s.candidates.size} bridges found – please choose:"), ok = true)
+                    Status(tr("${s.candidates.size} Bridges gefunden – bitte auswählen:", "${s.candidates.size} bridges found – please choose:"))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         s.candidates.forEachIndexed { i, c ->
                             val select = { ui = s.copy(selected = i) }
@@ -143,9 +149,7 @@ fun BridgeStep(onPairedChanged: (Boolean) -> Unit) {
                         }
                     }
                 }
-                Button(onClick = { pair(selected, s.candidates) }, modifier = Modifier.focusRequester(actionFocus)) {
-                    Text(tr("Kopplung starten", "Start pairing"))
-                }
+                tr("Kopplung starten", "Start pairing") to { pair(selected, s.candidates) }
             }
 
             is BridgeUi.WaitingForLink -> {
@@ -154,24 +158,21 @@ fun BridgeStep(onPairedChanged: (Boolean) -> Unit) {
                         tr("noch ${s.secondsLeft} s", "${s.secondsLeft} s left"),
                     ok = true,
                 )
-                OutlinedButton(
-                    onClick = { job?.cancel(); ui = BridgeUi.Found(s.others, s.others.indexOf(s.candidate).coerceAtLeast(0)) },
-                    modifier = Modifier.focusRequester(actionFocus),
-                ) { Text(tr("Abbrechen", "Cancel")) }
+                tr("Abbrechen", "Cancel") to { job?.cancel(); ui = BridgeUi.Found(s.others, s.others.indexOf(s.candidate).coerceAtLeast(0)) }
             }
 
             is BridgeUi.Paired -> {
                 Status(tr("✓ Verbunden mit „${s.bridge.name}“ (${s.bridge.ip})", "✓ Connected to “${s.bridge.name}” (${s.bridge.ip})"), ok = true)
-                OutlinedButton(onClick = { store.clear(); search() }) { Text(tr("Neu koppeln", "Pair again")) }
+                tr("Neu koppeln", "Pair again") to { store.clear(); search() }
             }
 
             is BridgeUi.Failed -> {
                 Status(s.message, error = true)
-                Button(
-                    onClick = { if (s.candidates.isEmpty()) search() else ui = BridgeUi.Found(s.candidates) },
-                    modifier = Modifier.focusRequester(actionFocus),
-                ) { Text(tr("Erneut versuchen", "Try again")) }
+                tr("Erneut versuchen", "Try again") to { if (s.candidates.isEmpty()) search() else ui = BridgeUi.Found(s.candidates) }
             }
+        }
+        if (action != null) {
+            Button(onClick = action.second, modifier = Modifier.focusRequester(actionFocus)) { Text(action.first) }
         }
     }
 }

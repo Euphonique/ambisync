@@ -152,34 +152,38 @@ private fun StepContent(
             style = MaterialTheme.typography.displaySmall,
             color = MaterialTheme.colorScheme.onBackground,
         )
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(12.dp))
         Text(
             step.description,
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.width(640.dp),
         )
-        if (step == SetupStep.Adb) {
-            Spacer(Modifier.height(32.dp))
-            AdbStep(onConnected = { canProceed = true })
+        // Step-specific content only gets the space that is left: the buttons below always keep
+        // their full size, long lists (areas, sources) scroll instead of squeezing them.
+        Column(Modifier.weight(1f, fill = false)) {
+            if (step == SetupStep.Adb) {
+                Spacer(Modifier.height(24.dp))
+                AdbStep(onConnected = { canProceed = true })
+            }
+            if (step == SetupStep.Bridge) {
+                Spacer(Modifier.height(24.dp))
+                BridgeStep(onPairedChanged = { canProceed = it })
+            }
+            if (step == SetupStep.Area) {
+                Spacer(Modifier.height(20.dp))
+                AreaStep(onSelectionChanged = { canProceed = it }, listModifier = Modifier)
+            }
+            if (step == SetupStep.SyncBox) {
+                Spacer(Modifier.height(24.dp))
+                SyncBoxStep()
+            }
+            if (step == SetupStep.Sources) {
+                Spacer(Modifier.height(20.dp))
+                SourcesList(Modifier.width(640.dp))
+            }
         }
-        if (step == SetupStep.Bridge) {
-            Spacer(Modifier.height(32.dp))
-            BridgeStep(onPairedChanged = { canProceed = it })
-        }
-        if (step == SetupStep.Area) {
-            Spacer(Modifier.height(32.dp))
-            AreaStep(onSelectionChanged = { canProceed = it })
-        }
-        if (step == SetupStep.SyncBox) {
-            Spacer(Modifier.height(32.dp))
-            SyncBoxStep()
-        }
-        if (step == SetupStep.Sources) {
-            Spacer(Modifier.height(24.dp))
-            SourcesList(Modifier.height(230.dp).width(640.dp))
-        }
-        Spacer(Modifier.height(40.dp))
+        Spacer(Modifier.height(24.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             if (!isFirst) {
                 OutlinedButton(onClick = onBack) { Text(tr("Zurück", "Back")) }

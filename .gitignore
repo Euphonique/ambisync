@@ -7,3 +7,5 @@ local.properties
 captures/
 # Frames saved by tools/receive_frames.py
 frames/
+# Release APKs
+dist/

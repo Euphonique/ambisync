@@ -114,13 +114,28 @@ fun RemoteScreen() {
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 val mod = if (index == 0) Modifier.focusRequester(focus) else Modifier
-                if (learning == action) {
-                    OutlinedButton(onClick = { RemoteKeys.cancelLearning() }, modifier = mod) { Text(tr("Abbrechen", "Cancel")) }
-                } else {
-                    Button(onClick = { startLearning(action) }, enabled = !busy && learning == null, modifier = mod) {
-                        Text(if (key == null) tr("Taste festlegen", "Set key") else tr("Andere Taste", "Change key"))
-                    }
-                    if (key != null) OutlinedButton(onClick = { RemoteKeys.clear(context, action) }) { Text(tr("Entfernen", "Remove")) }
+                // One button that changes its label (and is never disabled), so it keeps the focus.
+                Button(
+                    onClick = {
+                        when {
+                            learning == action -> RemoteKeys.cancelLearning()
+                            busy || learning != null -> Unit
+                            else -> startLearning(action)
+                        }
+                    },
+                    modifier = mod,
+                ) {
+                    Text(
+                        when {
+                            learning == action -> tr("Abbrechen", "Cancel")
+                            busy -> tr("Bitte warten …", "Please wait …")
+                            key == null -> tr("Taste festlegen", "Set key")
+                            else -> tr("Andere Taste", "Change key")
+                        },
+                    )
+                }
+                if (key != null && learning != action) {
+                    OutlinedButton(onClick = { RemoteKeys.clear(context, action) }) { Text(tr("Entfernen", "Remove")) }
                 }
             }
         }
