@@ -152,7 +152,7 @@ private fun AreaCard(area: EntertainmentArea, selected: Boolean, onClick: () -> 
                 Text(area.name, style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    tr("${area.lightCount} Lampen · ${area.channels.size} Kanäle", "${area.lightCount} lights · ${area.channels.size} channels") + if (area.status == "active") tr(" · in Benutzung", " · in use") else "",
+                    countText(area.lightCount, area.channels.size) + if (area.status == "active") tr(" · in Benutzung", " · in use") else "",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -180,4 +180,11 @@ private fun PositionSketch(area: EntertainmentArea, accent: Color) {
             drawCircle(accent, radius = 6f, center = Offset(x, y))
         }
     }
+}
+
+/** "1 Lampe · 7 Kanäle" with correct singular/plural in both languages. */
+private fun countText(lights: Int, channels: Int): String {
+    val l = if (lights == 1) tr("1 Lampe", "1 light") else tr("$lights Lampen", "$lights lights")
+    val c = if (channels == 1) tr("1 Kanal", "1 channel") else tr("$channels Kanäle", "$channels channels")
+    return "$l · $c"
 }

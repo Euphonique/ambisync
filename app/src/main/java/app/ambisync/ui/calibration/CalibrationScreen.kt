@@ -110,19 +110,20 @@ fun CalibrationScreen(onClose: () -> Unit) {
     Box(Modifier.fillMaxSize().background(testColors[colorIndex].color), contentAlignment = Alignment.Center) {
         Column(
             Modifier
-                .width(420.dp)
+                .width(400.dp)
+                // Compact on purpose: the lamps sample the outer 15 % of each edge, the panel stays clear of it.
                 .clip(RoundedCornerShape(20.dp))
                 .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))
-                .padding(20.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text(tr("Kalibrierung", "Calibration"), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+            Text(tr("Kalibrierung", "Calibration"), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             Text(
-                tr("Regle Rot, Grün und Blau, bis die Lampen zur Bildfarbe passen. Weiß zuerst.", "Adjust red, green and blue until the lamps match the screen colour. Start with white."),
+                tr("Rot/Grün/Blau regeln, bis die Lampen zum Bild passen.", "Adjust red/green/blue until the lamps match the screen."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(4.dp))
             Stepper(tr("Testfarbe", "Test colour"), testColors[colorIndex].name, Modifier.focusRequester(firstFocus)) {
                 colorIndex = (colorIndex + it + testColors.size) % testColors.size
             }
@@ -132,7 +133,7 @@ fun CalibrationScreen(onClose: () -> Unit) {
             Stepper(tr("Rot", "Red"), percent(shown.r)) { d -> setGain { it.copy(r = step(it.r, d)) } }
             Stepper(tr("Grün", "Green"), percent(shown.g)) { d -> setGain { it.copy(g = step(it.g, d)) } }
             Stepper(tr("Blau", "Blue"), percent(shown.b)) { d -> setGain { it.copy(b = step(it.b, d)) } }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(4.dp))
             OutlinedButton(onClick = { setGain { ChannelGains.NEUTRAL } }) {
                 Text(if (channelIndex < 0) tr("Alle zurücksetzen", "Reset all") else tr("Lampe zurücksetzen", "Reset lamp"))
             }
@@ -143,7 +144,7 @@ fun CalibrationScreen(onClose: () -> Unit) {
 
 @Composable
 private fun Stepper(title: String, value: String, modifier: Modifier = Modifier, onStep: (Int) -> Unit) {
-    ListItem(
+    androidx.tv.material3.DenseListItem(
         selected = false,
         onClick = { onStep(+1) },
         headlineContent = { Text(title) },
