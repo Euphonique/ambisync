@@ -25,6 +25,7 @@ import androidx.tv.material3.Text
 private enum class Entry(val title: String, val subtitle: String) {
     Status("Status", "Bildaufnahme, Vorschau, Verbindung"),
     Sources("Quellen", "Apps und HDMI-Eingänge zuordnen"),
+    Behavior("Verhalten", "Pause, Menü, Fernseher aus"),
     Color("Farbe", "Helligkeit, Sättigung, Glättung, HDR"),
     Devices("Geräte", "Hue Bridge, Bereich, Sync Box"),
     Setup("Einrichtung", "Assistenten erneut starten"),
@@ -32,7 +33,7 @@ private enum class Entry(val title: String, val subtitle: String) {
 
 /** Home screen with one card per settings area. Areas without a screen yet are inert. */
 @Composable
-fun HomeScreen(onRunSetup: () -> Unit, onOpenStatus: () -> Unit, onOpenSources: () -> Unit) {
+fun HomeScreen(onRunSetup: () -> Unit, onOpenStatus: () -> Unit, onOpenSources: () -> Unit, onOpenBehavior: () -> Unit) {
     val firstCard = remember { FocusRequester() }
     LaunchedEffect(Unit) { firstCard.requestFocus() }
 
@@ -59,6 +60,7 @@ fun HomeScreen(onRunSetup: () -> Unit, onOpenStatus: () -> Unit, onOpenSources: 
                         when (entry) {
                             Entry.Status -> onOpenStatus()
                             Entry.Sources -> onOpenSources()
+                            Entry.Behavior -> onOpenBehavior()
                             Entry.Setup -> onRunSetup()
                             else -> Unit
                         }

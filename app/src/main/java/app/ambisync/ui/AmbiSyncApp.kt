@@ -13,9 +13,10 @@ import app.ambisync.ui.home.HomeScreen
 import app.ambisync.ui.setup.SetupWizard
 import app.ambisync.ui.status.StatusScreen
 import app.ambisync.ui.sources.SourcesScreen
+import app.ambisync.ui.behavior.BehaviorScreen
 import app.ambisync.ui.theme.AmbiSyncTheme
 
-private enum class Screen { Setup, Home, Status, Sources }
+private enum class Screen { Setup, Home, Status, Sources, Behavior }
 
 /** Root composable. Navigation is a simple state switch until more screens exist. */
 @Composable
@@ -38,9 +39,11 @@ fun AmbiSyncApp() {
                 onRunSetup = { screen = Screen.Setup },
                 onOpenStatus = { screen = Screen.Status },
                 onOpenSources = { screen = Screen.Sources },
+                onOpenBehavior = { screen = Screen.Behavior },
             )
             Screen.Status -> StatusScreen()
             Screen.Sources -> SourcesScreen()
+            Screen.Behavior -> BehaviorScreen()
         }
     }
 }

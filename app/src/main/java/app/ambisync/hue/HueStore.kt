@@ -55,5 +55,10 @@ class HueStore(context: Context) {
         get() = prefs.getString("area_name", null)
         set(value) = prefs.edit().putString("area_name", value).apply()
 
+    /** Light state before syncing started (lightId → restore body), see [HueLights.snapshot]. */
+    var snapshot: org.json.JSONObject?
+        get() = prefs.getString("snapshot", null)?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
+        set(value) = prefs.edit().putString("snapshot", value?.toString()).apply()
+
     fun clear() = prefs.edit().clear().apply()
 }

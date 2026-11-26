@@ -44,6 +44,9 @@ import app.ambisync.sync.LightState
 import app.ambisync.sync.SyncController
 import app.ambisync.core.orchestrator.Override
 import app.ambisync.core.orchestrator.Source
+import app.ambisync.core.orchestrator.Playback
+import app.ambisync.ui.behavior.label
+import app.ambisync.ui.behavior.title
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.Color
 import java.nio.ByteBuffer
@@ -59,6 +62,7 @@ fun StatusScreen() {
     val colors by SyncController.colors.collectAsState()
     val source by SyncController.source.collectAsState()
     val override by SyncController.override.collectAsState()
+    val playback by SyncController.playback.collectAsState()
     val primaryFocus = remember { FocusRequester() }
     // Re-focus when the button set changes (start button <-> override buttons).
     LaunchedEffect(light == LightState.Off) {
@@ -83,7 +87,8 @@ fun StatusScreen() {
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                "Quelle: " + describe(source, context),
+                "Quelle: " + describe(source, context) +
+                    if (playback != Playback.Unknown) " · ${playback.label()}" else "",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -190,9 +195,13 @@ private fun describe(state: CaptureState): String = when (state) {
 private fun describe(state: LightState): String = when (state) {
     LightState.Off -> "Lichtsync ist aus"
     LightState.NotConfigured -> "Bridge oder Bereich nicht eingerichtet"
-    LightState.Idle -> "Pausiert – Quelle wird nicht synchronisiert"
+    is LightState.Idle -> "${state.situation.title()} – ${state.action.label()}"
     LightState.Starting -> "Verbinde mit Hue Bridge …"
-    is LightState.Streaming -> "AmbiSync synchronisiert · ${state.areaName} · ${state.channels} Kanäle"
+    is LightState.Streaming -> if (state.frozen) {
+        "Licht gehalten · ${state.areaName}"
+    } else {
+        "AmbiSync synchronisiert · ${state.areaName} · ${state.channels} Kanäle"
+    }
     is LightState.SyncBox -> "Sync Box synchronisiert (HDMI)"
     is LightState.Error -> "Fehler: ${state.message}"
 }

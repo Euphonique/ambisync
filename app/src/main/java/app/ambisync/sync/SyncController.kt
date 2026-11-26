@@ -8,16 +8,22 @@ import app.ambisync.core.color.ColorEngine
 import app.ambisync.core.color.ColorSettings
 import app.ambisync.core.color.ColorSmoother
 import app.ambisync.core.orchestrator.Inputs
+import app.ambisync.core.orchestrator.LightAction
 import app.ambisync.core.orchestrator.Orchestrator
 import app.ambisync.core.orchestrator.Override
+import app.ambisync.core.orchestrator.Playback
+import app.ambisync.core.orchestrator.Situation
 import app.ambisync.core.orchestrator.Source
 import app.ambisync.core.orchestrator.Target
+import app.ambisync.data.BehaviorStore
 import app.ambisync.hue.EntertainmentArea
+import app.ambisync.hue.HueLights
 import app.ambisync.hue.HueStore
 import app.ambisync.hue.HueStreamer
 import app.ambisync.hue.PairedBridge
 import app.ambisync.hue.client
 import app.ambisync.hue.entertainmentAreas
+import app.ambisync.playback.PlaybackMonitor
 import app.ambisync.source.SourceDetector
 import app.ambisync.source.SourceRules
 import app.ambisync.syncbox.SyncBoxStore
@@ -29,16 +35,16 @@ import kotlin.concurrent.thread
 sealed interface LightState {
     data object Off : LightState
     data object NotConfigured : LightState
-    data object Idle : LightState
+    data class Idle(val situation: Situation, val action: LightAction) : LightState
     data object Starting : LightState
-    data class Streaming(val areaName: String, val channels: Int) : LightState
+    data class Streaming(val areaName: String, val channels: Int, val frozen: Boolean) : LightState
     data class SyncBox(val name: String) : LightState
     data class Error(val message: String) : LightState
 }
 
 /**
  * Decides who drives the entertainment area and performs the hand-over:
- * source detection → [Orchestrator] → own capture + streaming, Sync Box, or nothing.
+ * source + playback detection → [Orchestrator] → own capture, Sync Box, or a light action.
  * Never lets AmbiSync and the Sync Box stream at the same time.
  */
 object SyncController {
@@ -50,6 +56,9 @@ object SyncController {
 
     private val _source = MutableStateFlow<Source?>(null)
     val source: StateFlow<Source?> = _source.asStateFlow()
+
+    private val _playback = MutableStateFlow(Playback.Unknown)
+    val playback: StateFlow<Playback> = _playback.asStateFlow()
 
     private val _override = MutableStateFlow(Override.Auto)
     val override: StateFlow<Override> = _override.asStateFlow()
@@ -87,6 +96,7 @@ object SyncController {
 
         private val hueStore = HueStore(context)
         private val syncBoxStore = SyncBoxStore(context)
+        private val behaviorStore = BehaviorStore(context)
         private val rules = SourceRules(context)
         private val orchestrator = Orchestrator()
 
@@ -96,6 +106,9 @@ object SyncController {
         private var ownBackoffMs = 2_000L
         private var syncBoxDownUntil = 0L
         private var lastSyncBoxCheck = 0L
+
+        /** Last action applied while idle; decides whether the stored snapshot is still the "before" state. */
+        private var lastIdleAction: LightAction? = null
 
         fun start() {
             worker = thread(name = "ambisync-controller") { loop() }
@@ -112,9 +125,10 @@ object SyncController {
 
         private fun loop() {
             val detector = SourceDetector(context)
+            val playbackMonitor = PlaybackMonitor(context, detector::shell)
             try {
                 while (active) {
-                    tick(detector)
+                    tick(detector, playbackMonitor)
                     Thread.sleep(LOOP_MS)
                 }
             } catch (_: InterruptedException) {
@@ -124,7 +138,7 @@ object SyncController {
             }
         }
 
-        private fun tick(detector: SourceDetector) {
+        private fun tick(detector: SourceDetector, playbackMonitor: PlaybackMonitor) {
             val now = System.currentTimeMillis()
             val source = try {
                 detector.detect()
@@ -135,38 +149,56 @@ object SyncController {
             if (source != _source.value) Log.i(TAG, "Source: $source")
             _source.value = source
 
+            val playback = if (source is Source.App) {
+                runCatching { playbackMonitor.playbackOf(source.packageName) }.getOrDefault(Playback.Unknown)
+            } else {
+                Playback.Unknown
+            }
+            if (playback != _playback.value) Log.i(TAG, "Playback: $playback")
+            _playback.value = playback
+
             val syncBox = syncBoxStore.load()?.takeIf { rules.useSyncBox }
             val inputs = Inputs(
                 source = source,
                 sourceEnabled = rules.isEnabled(source),
                 syncBoxUsable = syncBox != null && now >= syncBoxDownUntil,
                 override = _override.value,
+                playback = playback,
+                behavior = behaviorStore.load(),
             )
             orchestrator.update(inputs, now)?.let { newTarget ->
-                Log.i(TAG, "Target $target -> $newTarget (source $source)")
+                Log.i(TAG, "Target $target -> $newTarget (source $source, playback $playback)")
+                val previous = target
                 target = newTarget
                 ownBackoffMs = 2_000L
                 ownRetryAt = 0L
-                apply(newTarget)
+                apply(previous, newTarget)
             }
 
             // Keep the chosen state healthy.
-            when (target) {
-                Target.Own -> {
-                    if (own?.isRunning != true && now >= ownRetryAt) startOwnSafely()
-                    // A Sync Box may start syncing by itself when its HDMI input becomes active.
-                    if (syncBox != null && now - lastSyncBoxCheck > 5_000) {
-                        lastSyncBoxCheck = now
-                        runCatching { if (syncBox.client().execution().syncActive) syncBox.client().setSyncActive(false) }
-                    }
+            val t = target
+            if (t is Target.Own) {
+                if (own?.isRunning != true && now >= ownRetryAt) startOwnSafely(t.frozen)
+                // A Sync Box may start syncing by itself when its HDMI input becomes active.
+                if (syncBox != null && now - lastSyncBoxCheck > 5_000) {
+                    lastSyncBoxCheck = now
+                    runCatching { if (syncBox.client().execution().syncActive) syncBox.client().setSyncActive(false) }
                 }
-                else -> Unit
             }
         }
 
-        private fun apply(newTarget: Target) {
+        private fun apply(previous: Target?, newTarget: Target) {
+            if (newTarget !is Target.Idle && (previous == null || previous is Target.Idle)) takeSnapshot()
             when (newTarget) {
-                Target.Own -> startOwnSafely()
+                is Target.Own -> {
+                    val running = own
+                    if (running?.isRunning == true) {
+                        running.frozen = newTarget.frozen
+                        publishStreaming(running)
+                    } else {
+                        startOwnSafely(newTarget.frozen)
+                    }
+                }
                 Target.SyncBox -> {
                     stopOwn()
                     val syncBox = syncBoxStore.load()
@@ -179,15 +211,52 @@ object SyncController {
                         publish(LightState.Error("Sync Box nicht erreichbar – nutze eigene Aufnahme"))
                     }
                 }
-                Target.Idle -> {
+                is Target.Idle -> {
                     stopOwn()
                     syncBoxStore.load()?.let { box -> runCatching { box.client().setSyncActive(false) } }
-                    publish(LightState.Idle)
+                    // Right after start nothing was synced yet: never touch the lights (a stored snapshot may be stale).
+                    if (previous != null) performIdleAction(newTarget.action)
+                    lastIdleAction = newTarget.action
+                    publish(LightState.Idle(newTarget.situation, newTarget.action))
                 }
             }
         }
 
-        private fun startOwnSafely() {
+        /**
+         * Remembers the light state before syncing. After "off" or a scene the lights show *our*
+         * state, so the earlier snapshot is kept; otherwise the current state is the "before" state.
+         */
+        private fun takeSnapshot() {
+            val keep = (lastIdleAction == LightAction.Off || lastIdleAction is LightAction.Scene) && hueStore.snapshot != null
+            if (keep) return
+            val bridge = hueStore.load() ?: return
+            val area = loadArea(bridge) ?: return
+            runCatching { hueStore.snapshot = HueLights(bridge).snapshot(area.lightIds) }
+                .onSuccess { Log.i(TAG, "Snapshot of ${area.lightIds.size} lights taken") }
+                .onFailure { Log.w(TAG, "Snapshot failed", it) }
+        }
+
+        private fun performIdleAction(action: LightAction) {
+            val bridge = hueStore.load() ?: return
+            // Give the bridge a moment to release the lights after streaming stopped.
+            Thread.sleep(300)
+            runCatching {
+                val lights = HueLights(bridge)
+                when (action) {
+                    LightAction.Restore -> hueStore.snapshot?.let { lights.restore(it) }
+                    LightAction.Off -> loadArea(bridge)?.let { lights.switchOff(it.lightIds) }
+                    is LightAction.Scene -> lights.recallScene(action.id)
+                    LightAction.Hold, LightAction.Sync -> Unit
+                }
+            }.onFailure { Log.w(TAG, "Light action $action failed", it) }
+        }
+
+        private fun loadArea(bridge: PairedBridge): EntertainmentArea? {
+            val areaId = hueStore.areaId ?: return null
+            return runCatching { bridge.client().entertainmentAreas(bridge.appKey).firstOrNull { it.id == areaId } }.getOrNull()
+        }
+
+        private fun startOwnSafely(frozen: Boolean) {
             if (own?.isRunning == true) return
             stopOwn()
             val bridge = hueStore.load()
@@ -202,9 +271,13 @@ object SyncController {
                 // Hand-over: the Sync Box must release the area first.
                 syncBoxStore.load()?.let { box -> runCatching { box.client().setSyncActive(false) } }
                 val area = waitUntilAreaFree(bridge, areaId)
-                own = OwnSession(context, bridge, area).also { it.start() }
+                val session = OwnSession(context, bridge, area).also {
+                    it.frozen = frozen
+                    it.start()
+                }
+                own = session
                 ownBackoffMs = 2_000L
-                publish(LightState.Streaming(area.name, area.channels.size))
+                publishStreaming(session)
             } catch (e: Exception) {
                 Log.w(TAG, "Own streaming failed", e)
                 stopOwn()
@@ -213,6 +286,9 @@ object SyncController {
                 ownBackoffMs = (ownBackoffMs * 2).coerceAtMost(30_000L)
             }
         }
+
+        private fun publishStreaming(session: OwnSession) =
+            publish(LightState.Streaming(session.area.name, session.area.channels.size, session.frozen))
 
         /** Waits (max. ~6 s) until no other streamer (e.g. the Sync Box) holds the area. */
         private fun waitUntilAreaFree(bridge: PairedBridge, areaId: String): EntertainmentArea {
@@ -234,10 +310,13 @@ object SyncController {
     }
 
     /** Capture + colour engine + Hue streaming for one area. */
-    private class OwnSession(private val context: Context, private val bridge: PairedBridge, private val area: EntertainmentArea) {
+    private class OwnSession(private val context: Context, private val bridge: PairedBridge, val area: EntertainmentArea) {
         private var streamer: HueStreamer? = null
         private var listener: CaptureEngine.FrameListener? = null
         private var lastUiUpdate = 0L
+
+        /** While frozen the last colours keep being sent, new frames are ignored. */
+        @Volatile var frozen = false
 
         val isRunning: Boolean get() = streamer?.isRunning == true
 
@@ -254,6 +333,7 @@ object SyncController {
             s.start()
             streamer = s
             val l = CaptureEngine.FrameListener { frame ->
+                if (frozen) return@FrameListener
                 engine.settings = settings
                 smoother.timeConstantMs = settings.smoothingMs
                 smoother.setTargets(engine.process(frame))

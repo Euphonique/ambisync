@@ -54,6 +54,16 @@
             </intent-filter>
         </activity>
 
+        <!-- Grants access to media sessions; enabled via ADB, no notifications are read. -->
+        <service
+            android:name=".playback.MediaListenerService"
+            android:exported="false"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
         <service
             android:name=".service.SyncService"
             android:exported="false"

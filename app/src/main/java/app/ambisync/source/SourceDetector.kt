@@ -94,7 +94,8 @@ class SourceDetector(private val context: Context) : AutoCloseable {
             AppOpsManager.MODE_ALLOWED
     }
 
-    private fun shell(command: String): String {
+    /** Runs a shell command over the shared ADB connection (also used by the playback monitor). */
+    fun shell(command: String): String {
         val connection = adb ?: AdbSelfClient(context).connect(socketTimeoutMs = 10_000).also { adb = it }
         return try {
             connection.shell(command).output
