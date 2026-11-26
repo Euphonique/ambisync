@@ -2,6 +2,7 @@ package app.ambisync.data
 
 import android.content.Context
 import app.ambisync.core.color.ColorProfile
+import app.ambisync.core.color.ColorMode
 import app.ambisync.core.color.ColorSettings
 import app.ambisync.source.SourceRules
 
@@ -17,7 +18,11 @@ class ColorStore(private val context: Context) {
     fun load(profile: ColorProfile): ColorSettings {
         val d = profile.defaults()
         val p = profile.name
+        val general = loadGeneral()
         return d.copy(
+            colorMode = general.colorMode,
+            sceneCuts = general.sceneCuts,
+            ignoreStaticOverlays = general.ignoreStaticOverlays,
             brightness = prefs.getFloat("$p.brightness", d.brightness),
             saturation = prefs.getFloat("$p.saturation", d.saturation),
             smoothingMs = prefs.getFloat("$p.smoothing_ms", d.smoothingMs),
@@ -36,6 +41,30 @@ class ColorStore(private val context: Context) {
             .putFloat("$p.min_brightness", s.minBrightness)
             .putFloat("$p.gamma", s.gamma)
             .putFloat("$p.edge_depth", s.edgeDepth)
+            .apply()
+    }
+
+    /** Options that apply to all profiles. */
+    data class General(
+        val colorMode: ColorMode = ColorMode.Average,
+        val sceneCuts: Boolean = true,
+        val ignoreStaticOverlays: Boolean = true,
+    )
+
+    fun loadGeneral(): General {
+        val d = General()
+        return General(
+            colorMode = runCatching { ColorMode.valueOf(prefs.getString("general.color_mode", d.colorMode.name)!!) }.getOrDefault(d.colorMode),
+            sceneCuts = prefs.getBoolean("general.scene_cuts", d.sceneCuts),
+            ignoreStaticOverlays = prefs.getBoolean("general.ignore_overlays", d.ignoreStaticOverlays),
+        )
+    }
+
+    fun saveGeneral(g: General) {
+        prefs.edit()
+            .putString("general.color_mode", g.colorMode.name)
+            .putBoolean("general.scene_cuts", g.sceneCuts)
+            .putBoolean("general.ignore_overlays", g.ignoreStaticOverlays)
             .apply()
     }
 

@@ -21,11 +21,14 @@ fun AmbiSyncApp() {
     val prefs = remember { AppPrefs(context) }
     var inSetup by rememberSaveable { mutableStateOf(!prefs.setupDone) }
     var section by rememberSaveable { mutableStateOf(Section.Status) }
+    var calibrating by rememberSaveable { mutableStateOf(false) }
 
     BackHandler(enabled = inSetup && prefs.setupDone) { inSetup = false }
 
     AmbiSyncTheme {
-        if (inSetup) {
+        if (calibrating) {
+            app.ambisync.ui.calibration.CalibrationScreen(onClose = { calibrating = false })
+        } else if (inSetup) {
             SetupWizard(onFinished = {
                 prefs.setupDone = true
                 inSetup = false
@@ -35,6 +38,7 @@ fun AmbiSyncApp() {
                 section = section,
                 onSectionChanged = { section = it },
                 onRunSetup = { inSetup = true },
+                onCalibrate = { calibrating = true },
             )
         }
     }

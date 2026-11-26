@@ -1,5 +1,6 @@
 package app.ambisync.hue
 
+import app.ambisync.tr
 import app.ambisync.net.PinnedHttps
 import org.json.JSONArray
 import org.json.JSONObject
@@ -29,11 +30,11 @@ class HueBridgeClient(val ip: String, pinnedSha256: String? = null) {
             modelId = json.optString("modelid"),
             apiVersion = json.optString("apiversion"),
         )
-        if (info.id.isEmpty()) throw IOException("Keine Hue Bridge unter $ip")
+        if (info.id.isEmpty()) throw IOException(tr("Keine Hue Bridge unter $ip", "No Hue Bridge at $ip"))
         val cn = http.certCn
         // Current bridges carry their id as CN; a mismatch means we talk to something else.
         if (cn != null && cn.matches(Regex("[0-9a-fA-F]{16}")) && !cn.equals(info.id, ignoreCase = true)) {
-            throw CertificateException("Zertifikat passt nicht zur Bridge ${info.id}")
+            throw CertificateException(tr("Zertifikat passt nicht zur Bridge ${info.id}", "Certificate does not match bridge ${info.id}"))
         }
         return info
     }

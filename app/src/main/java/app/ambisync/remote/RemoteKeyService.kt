@@ -1,5 +1,6 @@
 package app.ambisync.remote
 
+import app.ambisync.tr
 import android.accessibilityservice.AccessibilityService
 import android.util.Log
 import android.view.KeyEvent
@@ -50,7 +51,7 @@ class RemoteKeyService : AccessibilityService() {
                         RemoteKeys.toggle(this)
                     } catch (e: Exception) {
                         Log.w("AmbiSync", "Toggle failed", e)
-                        "AmbiSync: Umschalten fehlgeschlagen"
+                        tr("AmbiSync: Umschalten fehlgeschlagen", "AmbiSync: toggling failed")
                     }
                     Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
                 }

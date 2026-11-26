@@ -13,6 +13,9 @@ enum class ColorProfile {
 
     /** Home screens and menus: dimmer and slower so browsing does not flicker. */
     Calm,
+
+    /** Game consoles: no smoothing, fastest possible reaction. */
+    Game,
     ;
 
     /** Factory defaults of this profile. */
@@ -20,15 +23,20 @@ enum class ColorProfile {
         Standard -> ColorSettings(saturation = 1.1f, smoothingMs = 100f)
         Hdr -> ColorSettings(saturation = 1.4f, smoothingMs = 100f)
         Calm -> ColorSettings(brightness = 0.6f, saturation = 1.0f, smoothingMs = 400f)
+        Game -> ColorSettings(saturation = 1.2f, smoothingMs = 0f)
     }
 
     companion object {
         /**
-         * The profile to use: HDR content always gets [Hdr] (it needs the boost regardless of the app),
-         * otherwise the profile assigned to the app.
+         * The profile to use: a game console always gets [Game] (reaction time matters most),
+         * HDR content gets [Hdr] (it needs the boost regardless of the app), otherwise the profile
+         * assigned to the app.
          */
-        fun select(hdr: HdrMode, assigned: ColorProfile): ColorProfile =
-            if (hdr != HdrMode.Sdr) Hdr else assigned.takeUnless { it == Hdr } ?: Standard
+        fun select(hdr: HdrMode, assigned: ColorProfile, game: Boolean = false): ColorProfile = when {
+            game -> Game
+            hdr != HdrMode.Sdr -> Hdr
+            else -> assigned.takeUnless { it == Hdr || it == Game } ?: Standard
+        }
     }
 }
 

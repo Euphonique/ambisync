@@ -1,5 +1,6 @@
 package app.ambisync.ui.remote
 
+import app.ambisync.tr
 import androidx.compose.foundation.background
 import app.ambisync.ui.LocalAutoFocus
 import androidx.compose.foundation.layout.Arrangement
@@ -37,8 +38,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private fun KeyAction.explanation() = when (this) {
-    KeyAction.ToggleSync -> "Schaltet den Lichtsync überall ein und aus – auch in Plex oder auf HDMI."
-    KeyAction.QuickMenu -> "Öffnet von rechts ein Schnellmenü mit Sync, Helligkeit, Farbintensität und mehr – auch während der Wiedergabe."
+    KeyAction.ToggleSync -> tr("Schaltet den Lichtsync überall ein und aus – auch in Plex oder auf HDMI.", "Switches the light sync on and off everywhere – also in Plex or on HDMI.")
+    KeyAction.QuickMenu -> tr("Öffnet von rechts ein Schnellmenü mit Sync, Helligkeit, Farbintensität und mehr – auch während der Wiedergabe.", "Opens a quick menu from the right with sync, brightness, colour intensity and more – also during playback.")
 }
 
 @Composable
@@ -71,7 +72,7 @@ fun RemoteScreen() {
             if (ok && RemoteKeys.isServiceEnabled(context)) {
                 RemoteKeys.startLearning(action)
             } else {
-                message = "Der Tasten-Dienst konnte nicht aktiviert werden. Ist Debugging (ADB) freigegeben?"
+                message = tr("Der Tasten-Dienst konnte nicht aktiviert werden. Ist Debugging (ADB) freigegeben?", "The key service could not be enabled. Is debugging (ADB) allowed?")
             }
         }
     }
@@ -81,11 +82,11 @@ fun RemoteScreen() {
             .fillMaxSize()
             .padding(start = 40.dp, end = 48.dp, top = 40.dp, bottom = 16.dp),
     ) {
-        Text("Fernbedienung", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onBackground)
+        Text(tr("Fernbedienung", "Remote control"), style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onBackground)
         Spacer(Modifier.height(8.dp))
         Text(
-            "Gut geeignet sind die Farbtasten (rot, grün, gelb, blau). Eine zugewiesene Taste verliert ihre bisherige " +
-                "Funktion. Ist eine Taste schon von einer anderen App belegt, kommt sie bei AmbiSync eventuell nicht an.",
+            tr("Gut geeignet sind die Farbtasten (rot, grün, gelb, blau). Eine zugewiesene Taste verliert ihre bisherige ", "The colour keys (red, green, yellow, blue) work well. An assigned key loses its previous ") +
+                tr("Funktion. Ist eine Taste schon von einer anderen App belegt, kommt sie bei AmbiSync eventuell nicht an.", "function. If another app already uses a key, AmbiSync may not receive it."),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.fillMaxWidth(),
@@ -103,9 +104,9 @@ fun RemoteScreen() {
             val key = mapped[action]
             Text(
                 when {
-                    learning == action -> "Drücke jetzt die gewünschte Taste …"
-                    key != null -> "Taste: ${RemoteKeys.keyName(key)}"
-                    else -> "Keine Taste festgelegt"
+                    learning == action -> tr("Drücke jetzt die gewünschte Taste …", "Press the key you want now …")
+                    key != null -> tr("Taste: ${RemoteKeys.keyName(key)}", "Key: ${RemoteKeys.keyName(key)}")
+                    else -> tr("Keine Taste festgelegt", "No key set")
                 },
                 style = MaterialTheme.typography.titleMedium,
                 color = if (learning == action) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
@@ -114,12 +115,12 @@ fun RemoteScreen() {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 val mod = if (index == 0) Modifier.focusRequester(focus) else Modifier
                 if (learning == action) {
-                    OutlinedButton(onClick = { RemoteKeys.cancelLearning() }, modifier = mod) { Text("Abbrechen") }
+                    OutlinedButton(onClick = { RemoteKeys.cancelLearning() }, modifier = mod) { Text(tr("Abbrechen", "Cancel")) }
                 } else {
                     Button(onClick = { startLearning(action) }, enabled = !busy && learning == null, modifier = mod) {
-                        Text(if (key == null) "Taste festlegen" else "Andere Taste")
+                        Text(if (key == null) tr("Taste festlegen", "Set key") else tr("Andere Taste", "Change key"))
                     }
-                    if (key != null) OutlinedButton(onClick = { RemoteKeys.clear(context, action) }) { Text("Entfernen") }
+                    if (key != null) OutlinedButton(onClick = { RemoteKeys.clear(context, action) }) { Text(tr("Entfernen", "Remove")) }
                 }
             }
         }

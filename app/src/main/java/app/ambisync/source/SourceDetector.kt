@@ -26,6 +26,7 @@ class SourceDetector(private val context: Context) : AutoCloseable {
     private val power = context.getSystemService(PowerManager::class.java)
     private val usage = context.getSystemService(UsageStatsManager::class.java)
     private val tvInputs: TvInputManager? = context.getSystemService(TvInputManager::class.java)
+    private val games = GameInputs(context)
     private var adb: Dadb? = null
     private var usageAccessRequested = false
 
@@ -78,7 +79,7 @@ class SourceDetector(private val context: Context) : AutoCloseable {
         val sessionBlock = out.substringAfter("sessionStateMap", "").substringBefore("mCallbacks")
         val inputIds = Regex("""inputId:\s*(\S+)""").findAll(sessionBlock).map { it.groupValues[1] }.distinct().toList()
         val hdmi = inputIds.firstOrNull { isHdmi(it) }
-        return if (hdmi != null) Source.Hdmi(hdmi) else Source.TvTuner(inputIds.firstOrNull())
+        return if (hdmi != null) Source.Hdmi(hdmi, games.isGame(hdmi)) else Source.TvTuner(inputIds.firstOrNull())
     }
 
     private fun isHdmi(inputId: String): Boolean {

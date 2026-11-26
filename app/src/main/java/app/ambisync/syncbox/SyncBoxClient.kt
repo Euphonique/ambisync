@@ -1,5 +1,6 @@
 package app.ambisync.syncbox
 
+import app.ambisync.tr
 import app.ambisync.net.HttpStatusException
 import app.ambisync.net.PinnedHttps
 import org.json.JSONObject
@@ -59,7 +60,7 @@ class SyncBoxClient(val ip: String, pinnedSha256: String? = null, private val to
                 RegisterResult.WaitingForButton
             } else {
                 val message = runCatching { JSONObject(e.body).optString("message") }.getOrNull()
-                RegisterResult.Error("Sync Box lehnt die Anfrage ab: ${message ?: "HTTP ${e.code}"} (Code $code)")
+                RegisterResult.Error(tr("Sync Box lehnt die Anfrage ab: ${message ?: "HTTP ${e.code}"} (Code $code)", "Sync Box rejected the request: ${message ?: "HTTP ${e.code}"} (code $code)"))
             }
         }
     }

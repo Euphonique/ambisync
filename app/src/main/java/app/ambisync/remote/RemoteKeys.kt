@@ -1,5 +1,6 @@
 package app.ambisync.remote
 
+import app.ambisync.tr
 import android.content.ComponentName
 import android.content.Context
 import android.provider.Settings
@@ -14,9 +15,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** What a mapped remote key does. */
-enum class KeyAction(val prefKey: String, val title: String) {
-    ToggleSync("toggle_key", "Sync an/aus"),
-    QuickMenu("menu_key", "Schnellmenü"),
+enum class KeyAction(val prefKey: String, private val de: String, private val en: String) {
+    ToggleSync("toggle_key", "Sync an/aus", "Sync on/off"),
+    QuickMenu("menu_key", "Schnellmenü", "Quick menu"),
+    ;
+
+    val title: String get() = tr(de, en)
 }
 
 /** Mapped remote keys, learn mode, and the sync toggle. */
@@ -75,22 +79,22 @@ object RemoteKeys {
         if (SyncController.state.value == LightState.Off) {
             SyncController.setOverride(context, Override.Auto)
             SyncService.start(context)
-            return "Lichtsync an"
+            return tr("Lichtsync an", "Light sync on")
         }
         return if (SyncController.override.value == Override.Off) {
             SyncController.setOverride(context, Override.Auto)
-            "Lichtsync an"
+            tr("Lichtsync an", "Light sync on")
         } else {
             SyncController.setOverride(context, Override.Off)
-            "Lichtsync aus"
+            tr("Lichtsync aus", "Light sync off")
         }
     }
 
     fun keyName(keyCode: Int): String = when (keyCode) {
-        KeyEvent.KEYCODE_PROG_RED -> "Rote Taste"
-        KeyEvent.KEYCODE_PROG_GREEN -> "Grüne Taste"
-        KeyEvent.KEYCODE_PROG_YELLOW -> "Gelbe Taste"
-        KeyEvent.KEYCODE_PROG_BLUE -> "Blaue Taste"
+        KeyEvent.KEYCODE_PROG_RED -> tr("Rote Taste", "Red key")
+        KeyEvent.KEYCODE_PROG_GREEN -> tr("Grüne Taste", "Green key")
+        KeyEvent.KEYCODE_PROG_YELLOW -> tr("Gelbe Taste", "Yellow key")
+        KeyEvent.KEYCODE_PROG_BLUE -> tr("Blaue Taste", "Blue key")
         else -> KeyEvent.keyCodeToString(keyCode).removePrefix("KEYCODE_").replace('_', ' ').lowercase()
             .replaceFirstChar { it.uppercase() }
     }

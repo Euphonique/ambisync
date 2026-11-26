@@ -8,8 +8,8 @@ sealed interface Source {
     /** A regular app (Plex, YouTube, launcher, ...). */
     data class App(val packageName: String) : Source
 
-    /** An HDMI input shown through the TV input framework. */
-    data class Hdmi(val inputId: String) : Source
+    /** An HDMI input shown through the TV input framework; [isGame] if a game console is connected. */
+    data class Hdmi(val inputId: String, val isGame: Boolean = false) : Source
 
     /** Broadcast TV (tuner) or an unknown TV input. */
     data class TvTuner(val inputId: String?) : Source

@@ -1,5 +1,6 @@
 package app.ambisync.ui.setup
 
+import app.ambisync.tr
 import android.os.Build
 import app.ambisync.ui.LocalAutoFocus
 import androidx.compose.foundation.layout.Arrangement
@@ -85,7 +86,7 @@ fun BridgeStep(onPairedChanged: (Boolean) -> Unit) {
             for (left in PAIRING_SECONDS downTo 1) {
                 ui = BridgeUi.WaitingForLink(candidate, left, others)
                 val result = withContext(Dispatchers.IO) {
-                    runCatching { candidate.client.pair(deviceType) }.getOrElse { PairResult.Error(it.message ?: "Netzwerkfehler") }
+                    runCatching { candidate.client.pair(deviceType) }.getOrElse { PairResult.Error(it.message ?: tr("Netzwerkfehler", "Network error")) }
                 }
                 when (result) {
                     is PairResult.Success -> {
@@ -109,7 +110,7 @@ fun BridgeStep(onPairedChanged: (Boolean) -> Unit) {
                     PairResult.LinkButtonNotPressed -> delay(1_000)
                 }
             }
-            ui = BridgeUi.Failed("Die Link-Taste wurde nicht rechtzeitig gedrückt.", others)
+            ui = BridgeUi.Failed(tr("Die Link-Taste wurde nicht rechtzeitig gedrückt.", "The link button was not pressed in time."), others)
         }
     }
 
@@ -121,19 +122,19 @@ fun BridgeStep(onPairedChanged: (Boolean) -> Unit) {
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.widthIn(max = 680.dp)) {
         when (val s = ui) {
-            BridgeUi.Searching -> Status("Suche nach Hue Bridges im Netzwerk …")
+            BridgeUi.Searching -> Status(tr("Suche nach Hue Bridges im Netzwerk …", "Searching for Hue Bridges in the network …"))
 
             BridgeUi.NotFound -> {
-                Status("Keine Hue Bridge gefunden. Ist der Fernseher im selben Netzwerk wie die Bridge?", error = true)
-                Button(onClick = { search() }, modifier = Modifier.focusRequester(actionFocus)) { Text("Erneut suchen") }
+                Status(tr("Keine Hue Bridge gefunden. Ist der Fernseher im selben Netzwerk wie die Bridge?", "No Hue Bridge found. Is the TV in the same network as the bridge?"), error = true)
+                Button(onClick = { search() }, modifier = Modifier.focusRequester(actionFocus)) { Text(tr("Erneut suchen", "Search again")) }
             }
 
             is BridgeUi.Found -> {
                 val selected = s.candidates[s.selected]
                 if (s.candidates.size == 1) {
-                    Status("Bridge gefunden: ${selected.label()}", ok = true)
+                    Status(tr("Bridge gefunden: ${selected.label()}", "Bridge found: ${selected.label()}"), ok = true)
                 } else {
-                    Status("${s.candidates.size} Bridges gefunden – bitte auswählen:", ok = true)
+                    Status(tr("${s.candidates.size} Bridges gefunden – bitte auswählen:", "${s.candidates.size} bridges found – please choose:"), ok = true)
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         s.candidates.forEachIndexed { i, c ->
                             val select = { ui = s.copy(selected = i) }
@@ -143,25 +144,25 @@ fun BridgeStep(onPairedChanged: (Boolean) -> Unit) {
                     }
                 }
                 Button(onClick = { pair(selected, s.candidates) }, modifier = Modifier.focusRequester(actionFocus)) {
-                    Text("Kopplung starten")
+                    Text(tr("Kopplung starten", "Start pairing"))
                 }
             }
 
             is BridgeUi.WaitingForLink -> {
                 Status(
-                    "Jetzt die runde Link-Taste oben auf der Bridge „${s.candidate.info.name}“ drücken … " +
-                        "noch ${s.secondsLeft} s",
+                    tr("Jetzt die runde Link-Taste oben auf der Bridge „${s.candidate.info.name}“ drücken … ", "Now press the round link button on top of the bridge “${s.candidate.info.name}” … ") +
+                        tr("noch ${s.secondsLeft} s", "${s.secondsLeft} s left"),
                     ok = true,
                 )
                 OutlinedButton(
                     onClick = { job?.cancel(); ui = BridgeUi.Found(s.others, s.others.indexOf(s.candidate).coerceAtLeast(0)) },
                     modifier = Modifier.focusRequester(actionFocus),
-                ) { Text("Abbrechen") }
+                ) { Text(tr("Abbrechen", "Cancel")) }
             }
 
             is BridgeUi.Paired -> {
-                Status("✓ Verbunden mit „${s.bridge.name}“ (${s.bridge.ip})", ok = true)
-                OutlinedButton(onClick = { store.clear(); search() }) { Text("Neu koppeln") }
+                Status(tr("✓ Verbunden mit „${s.bridge.name}“ (${s.bridge.ip})", "✓ Connected to “${s.bridge.name}” (${s.bridge.ip})"), ok = true)
+                OutlinedButton(onClick = { store.clear(); search() }) { Text(tr("Neu koppeln", "Pair again")) }
             }
 
             is BridgeUi.Failed -> {
@@ -169,7 +170,7 @@ fun BridgeStep(onPairedChanged: (Boolean) -> Unit) {
                 Button(
                     onClick = { if (s.candidates.isEmpty()) search() else ui = BridgeUi.Found(s.candidates) },
                     modifier = Modifier.focusRequester(actionFocus),
-                ) { Text("Erneut versuchen") }
+                ) { Text(tr("Erneut versuchen", "Try again")) }
             }
         }
     }

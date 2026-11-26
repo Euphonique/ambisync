@@ -1,5 +1,6 @@
 package app.ambisync.ui.main
 
+import app.ambisync.tr
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -49,12 +50,12 @@ import app.ambisync.ui.status.StatusScreen
 
 enum class Section(val title: String) {
     Status("Status"),
-    Sources("Quellen"),
-    Behavior("Verhalten"),
-    Color("Farbe"),
-    Remote("Fernbedienung"),
-    Devices("Geräte"),
-    Setup("Einrichtung"),
+    Sources(tr("Quellen", "Sources")),
+    Behavior(tr("Verhalten", "Behaviour")),
+    Color(tr("Farbe", "Colour")),
+    Remote(tr("Fernbedienung", "Remote control")),
+    Devices(tr("Geräte", "Devices")),
+    Setup(tr("Einrichtung", "Setup")),
 }
 
 /**
@@ -62,7 +63,12 @@ enum class Section(val title: String) {
  * on the right. Moving through the rail switches the content; ▶ enters it, Back returns to the rail.
  */
 @Composable
-fun MainScreen(section: Section, onSectionChanged: (Section) -> Unit, onRunSetup: () -> Unit) {
+fun MainScreen(
+    section: Section,
+    onSectionChanged: (Section) -> Unit,
+    onRunSetup: () -> Unit,
+    onCalibrate: () -> Unit = {},
+) {
     val railFocus = remember { Section.entries.associateWith { FocusRequester() } }
     var railHasFocus by remember { mutableStateOf(true) }
 
@@ -123,7 +129,7 @@ fun MainScreen(section: Section, onSectionChanged: (Section) -> Unit, onRunSetup
                     Section.Status -> StatusScreen()
                     Section.Sources -> SourcesScreen()
                     Section.Behavior -> BehaviorScreen()
-                    Section.Color -> ColorScreen()
+                    Section.Color -> ColorScreen(onCalibrate)
                     Section.Remote -> RemoteScreen()
                     Section.Devices -> DevicesScreen()
                     Section.Setup -> SetupPage(onRunSetup)
@@ -165,7 +171,7 @@ private fun Rail(
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                if (light == LightState.Off) "Lichtsync aus" else if (active) "Synchronisiert" else "Bereit",
+                if (light == LightState.Off) tr("Lichtsync aus", "Light sync off") else if (active) tr("Synchronisiert", "Syncing") else tr("Bereit", "Ready"),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -193,15 +199,15 @@ private fun Rail(
 @Composable
 private fun SetupPage(onRunSetup: () -> Unit) {
     Column(Modifier.padding(start = 40.dp, end = 48.dp, top = 40.dp)) {
-        Text("Einrichtung", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onBackground)
+        Text(tr("Einrichtung", "Setup"), style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onBackground)
         Spacer(Modifier.height(16.dp))
         Text(
-            "Der Assistent führt noch einmal durch Debugging-Freigabe, Bridge, Entertainment-Bereich, Sync Box und Quellen. " +
-                "Bestehende Kopplungen bleiben erhalten.",
+            tr("Der Assistent führt noch einmal durch Debugging-Freigabe, Bridge, Entertainment-Bereich, Sync Box und Quellen. ", "The assistant guides you again through debugging, bridge, entertainment area, Sync Box and sources. ") +
+                tr("Bestehende Kopplungen bleiben erhalten.", "Existing pairings are kept."),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(24.dp))
-        Button(onClick = onRunSetup) { Text("Assistent starten") }
+        Button(onClick = onRunSetup) { Text(tr("Assistent starten", "Start setup assistant")) }
     }
 }

@@ -1,5 +1,6 @@
 package app.ambisync.net
 
+import app.ambisync.tr
 import java.io.IOException
 import java.net.URL
 import java.security.MessageDigest
@@ -35,7 +36,7 @@ class PinnedHttps(val host: String, private val pinnedSha256: String? = null) {
             val leaf = chain.firstOrNull() ?: throw CertificateException("No certificate")
             val sha = MessageDigest.getInstance("SHA-256").digest(leaf.encoded).joinToString("") { "%02x".format(it) }
             if (pinnedSha256 != null && !sha.equals(pinnedSha256, ignoreCase = true)) {
-                throw CertificateException("Zertifikat von $host hat sich geändert")
+                throw CertificateException(tr("Zertifikat von $host hat sich geändert", "Certificate of $host has changed"))
             }
             certSha256 = sha
             certCn = Regex("CN=([^,]+)").find(leaf.subjectX500Principal.name)?.groupValues?.get(1)

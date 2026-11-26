@@ -1,5 +1,6 @@
 package app.ambisync.capture
 
+import app.ambisync.tr
 import android.content.Context
 import dadb.AdbShellPacket
 import dadb.AdbStream
@@ -51,7 +52,7 @@ class HelperLauncher(private val context: Context) {
                             }
                         }
                         is AdbShellPacket.Exit -> {
-                            log("Helper beendet (Code ${packet.payload.firstOrNull()?.toInt()})")
+                            log(tr("Helper beendet (Code ${packet.payload.firstOrNull()?.toInt()})", "Helper exited (code ${packet.payload.firstOrNull()?.toInt()})"))
                             break
                         }
                     }
@@ -65,7 +66,7 @@ class HelperLauncher(private val context: Context) {
         if (!listening.await(START_TIMEOUT_S, TimeUnit.SECONDS) || "Listening on" !in synchronized(output) { output.toString() }) {
             runCatching { shell.close() }
             throw HelperStartException(
-                "Capture-Helper ist nicht gestartet: " + synchronized(output) { output.toString().trim().takeLast(300) },
+                tr("Capture-Helper ist nicht gestartet: ", "Capture helper did not start: ") + synchronized(output) { output.toString().trim().takeLast(300) },
             )
         }
 

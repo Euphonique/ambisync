@@ -1,6 +1,12 @@
 package app.ambisync.ui.setup
 
+import app.ambisync.tr
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyColumn
 import app.ambisync.ui.LocalAutoFocus
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -51,7 +56,11 @@ private sealed interface AreaUi {
 
 /** Lists the bridge's entertainment areas as cards with a sketch of the lamp positions. */
 @Composable
-fun AreaStep(onSelectionChanged: (Boolean) -> Unit) {
+fun AreaStep(
+    onSelectionChanged: (Boolean) -> Unit,
+    /** Height of the area list; the wizard limits it, the devices page lets it fill the pane. */
+    listModifier: Modifier = Modifier.heightIn(max = 250.dp),
+) {
     val context = LocalContext.current
     val store = remember { HueStore(context) }
     var ui by remember { mutableStateOf<AreaUi>(AreaUi.Loading) }
@@ -63,9 +72,9 @@ fun AreaStep(onSelectionChanged: (Boolean) -> Unit) {
     LaunchedEffect(reload) {
         ui = AreaUi.Loading
         ui = withContext(Dispatchers.IO) {
-            val bridge = store.load() ?: return@withContext AreaUi.Failed("Keine Bridge gekoppelt – bitte einen Schritt zurück.")
+            val bridge = store.load() ?: return@withContext AreaUi.Failed(tr("Keine Bridge gekoppelt – bitte einen Schritt zurück.", "No bridge paired – please go back one step."))
             runCatching { AreaUi.Loaded(bridge.client().entertainmentAreas(bridge.appKey)) }
-                .getOrElse { AreaUi.Failed("Bereiche konnten nicht geladen werden: ${it.message}") }
+                .getOrElse { AreaUi.Failed(tr("Bereiche konnten nicht geladen werden: ${it.message}", "Areas could not be loaded: ${it.message}")) }
         }
         val loaded = ui as? AreaUi.Loaded
         if (loaded != null && loaded.areas.none { it.id == selectedId }) selectedId = null
@@ -85,27 +94,29 @@ fun AreaStep(onSelectionChanged: (Boolean) -> Unit) {
     }
 
     when (val s = ui) {
-        AreaUi.Loading -> Text("Lade Entertainment-Bereiche …", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        AreaUi.Loading -> Text(tr("Lade Entertainment-Bereiche …", "Loading entertainment areas …"), color = MaterialTheme.colorScheme.onSurfaceVariant)
         is AreaUi.Failed -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(s.message, color = MaterialTheme.colorScheme.error, modifier = Modifier.widthIn(max = 640.dp))
-            Button(onClick = { reload++ }, modifier = Modifier.focusRequester(firstFocus)) { Text("Erneut laden") }
+            Button(onClick = { reload++ }, modifier = Modifier.focusRequester(firstFocus)) { Text(tr("Erneut laden", "Reload")) }
         }
         is AreaUi.Loaded -> if (s.areas.isEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(
-                    "Auf der Bridge gibt es noch keinen Entertainment-Bereich. Lege in der Hue-App unter " +
-                        "Einstellungen → Entertainment-Bereiche einen an und lade dann neu.",
+                    tr("Auf der Bridge gibt es noch keinen Entertainment-Bereich. Lege in der Hue-App unter ", "There is no entertainment area on the bridge yet. Create one in the Hue app under ") +
+                        tr("Einstellungen → Entertainment-Bereiche einen an und lade dann neu.", "Settings → Entertainment areas and reload."),
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.widthIn(max = 640.dp),
                 )
-                Button(onClick = { reload++ }, modifier = Modifier.focusRequester(firstFocus)) { Text("Erneut laden") }
+                Button(onClick = { reload++ }, modifier = Modifier.focusRequester(firstFocus)) { Text(tr("Erneut laden", "Reload")) }
             }
         } else {
             // Focus the current selection (or the first card), never silently another area.
             val focusIndex = s.areas.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
-            LazyRow(
+            LazyColumn(
                 state = rememberLazyListState(initialFirstVisibleItemIndex = focusIndex),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(vertical = 4.dp),
+                modifier = listModifier.widthIn(max = 640.dp),
             ) {
                 itemsIndexed(s.areas) { i, area ->
                     AreaCard(
@@ -125,26 +136,27 @@ fun AreaStep(onSelectionChanged: (Boolean) -> Unit) {
     }
 }
 
+/** One area as a full-width row: lamp sketch on the left, name and details next to it. */
 @Composable
 private fun AreaCard(area: EntertainmentArea, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val accent = MaterialTheme.colorScheme.primary
     Card(
         onClick = onClick,
-        modifier = modifier.width(240.dp),
+        modifier = modifier.fillMaxWidth(),
         border = if (selected) CardDefaults.border(border = Border(androidx.compose.foundation.BorderStroke(2.dp, accent))) else CardDefaults.border(),
     ) {
-        Column(Modifier.padding(16.dp)) {
-            Row {
-                Text(area.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                if (selected) Text("✓", color = accent, style = MaterialTheme.typography.titleMedium)
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "${area.lightCount} Lampen · ${area.channels.size} Kanäle" + if (area.status == "active") " · in Benutzung" else "",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Spacer(Modifier.height(12.dp))
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             PositionSketch(area, accent)
+            Spacer(Modifier.width(20.dp))
+            Column(Modifier.weight(1f)) {
+                Text(area.name, style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    tr("${area.lightCount} Lampen · ${area.channels.size} Kanäle", "${area.lightCount} lights · ${area.channels.size} channels") + if (area.status == "active") tr(" · in Benutzung", " · in use") else "",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            if (selected) Text("✓", color = accent, style = MaterialTheme.typography.titleLarge)
         }
     }
 }
@@ -153,7 +165,7 @@ private fun AreaCard(area: EntertainmentArea, selected: Boolean, onClick: () -> 
 @Composable
 private fun PositionSketch(area: EntertainmentArea, accent: Color) {
     val outline = MaterialTheme.colorScheme.onSurfaceVariant
-    Canvas(Modifier.size(208.dp, 117.dp)) {
+    Canvas(Modifier.size(144.dp, 81.dp)) {
         val tvW = size.width * 0.6f
         val tvH = size.height * 0.6f
         drawRect(
@@ -165,7 +177,7 @@ private fun PositionSketch(area: EntertainmentArea, accent: Color) {
         area.channels.forEach { ch ->
             val x = ((ch.x.coerceIn(-1.0, 1.0) + 1) / 2 * size.width).toFloat()
             val y = ((1 - ch.z.coerceIn(-1.0, 1.0)) / 2 * size.height).toFloat()
-            drawCircle(accent, radius = 7f, center = Offset(x, y))
+            drawCircle(accent, radius = 6f, center = Offset(x, y))
         }
     }
 }

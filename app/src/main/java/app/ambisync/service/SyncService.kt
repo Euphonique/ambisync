@@ -1,5 +1,6 @@
 package app.ambisync.service
 
+import app.ambisync.tr
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -67,12 +68,12 @@ class SyncService : Service() {
         val manager = getSystemService(NotificationManager::class.java)
         if (manager.getNotificationChannel(CHANNEL_ID) == null) {
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Lichtsync", NotificationManager.IMPORTANCE_LOW),
+                NotificationChannel(CHANNEL_ID, tr("Lichtsync", "Light sync"), NotificationManager.IMPORTANCE_LOW),
             )
         }
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("AmbiSync läuft")
+            .setContentTitle(tr("AmbiSync läuft", "AmbiSync is running"))
             .setOngoing(true)
             .build()
     }

@@ -1,5 +1,6 @@
 package app.ambisync.ui.setup
 
+import app.ambisync.tr
 import android.os.Build
 import app.ambisync.ui.LocalAutoFocus
 import android.util.Base64
@@ -77,7 +78,7 @@ fun SyncBoxStep() {
             for (left in PAIRING_SECONDS downTo 1) {
                 ui = BoxUi.WaitingForButton(box, left)
                 val result = withContext(Dispatchers.IO) {
-                    runCatching { box.client.register(secret, Build.MODEL) }.getOrElse { RegisterResult.Error(it.message ?: "Netzwerkfehler") }
+                    runCatching { box.client.register(secret, Build.MODEL) }.getOrElse { RegisterResult.Error(it.message ?: tr("Netzwerkfehler", "Network error")) }
                 }
                 when (result) {
                     is RegisterResult.Success -> {
@@ -94,7 +95,7 @@ fun SyncBoxStep() {
                     RegisterResult.WaitingForButton -> delay(1_000)
                 }
             }
-            ui = BoxUi.Failed("Die Taste wurde nicht rechtzeitig gedrückt gehalten.", box)
+            ui = BoxUi.Failed(tr("Die Taste wurde nicht rechtzeitig gedrückt gehalten.", "The button was not held in time."), box)
         }
     }
 
@@ -112,37 +113,37 @@ fun SyncBoxStep() {
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.widthIn(max = 680.dp)) {
         when (val s = ui) {
-            BoxUi.Searching -> StatusLine("Suche nach Hue Sync Box …")
+            BoxUi.Searching -> StatusLine(tr("Suche nach Hue Sync Box …", "Searching for Hue Sync Box …"))
             BoxUi.NotFound -> {
-                StatusLine("Keine Sync Box gefunden. Ohne Sync Box synct AmbiSync HDMI selbst.")
-                OutlinedButton(onClick = { search() }) { Text("Erneut suchen") }
+                StatusLine(tr("Keine Sync Box gefunden. Ohne Sync Box synct AmbiSync HDMI selbst.", "No Sync Box found. Without a Sync Box, AmbiSync syncs HDMI itself."))
+                OutlinedButton(onClick = { search() }) { Text(tr("Erneut suchen", "Search again")) }
             }
             is BoxUi.Found -> {
-                StatusLine("Sync Box gefunden: ${s.box.info.name} · ${s.box.client.ip}", ok = true)
-                Button(onClick = { pair(s.box) }, modifier = Modifier.focusRequester(actionFocus)) { Text("Kopplung starten") }
+                StatusLine(tr("Sync Box gefunden: ${s.box.info.name} · ${s.box.client.ip}", "Sync Box found: ${s.box.info.name} · ${s.box.client.ip}"), ok = true)
+                Button(onClick = { pair(s.box) }, modifier = Modifier.focusRequester(actionFocus)) { Text(tr("Kopplung starten", "Start pairing")) }
             }
             is BoxUi.WaitingForButton -> {
                 StatusLine(
-                    "Jetzt die Taste an der Sync Box gedrückt halten, bis die LED grün blinkt (ca. 3 s) … noch ${s.secondsLeft} s",
+                    tr("Jetzt die Taste an der Sync Box gedrückt halten, bis die LED grün blinkt (ca. 3 s) … noch ${s.secondsLeft} s", "Now hold the button on the Sync Box until the LED blinks green (about 3 s) … ${s.secondsLeft} s left"),
                     ok = true,
                 )
                 OutlinedButton(onClick = { job?.cancel(); ui = BoxUi.Found(s.box) }, modifier = Modifier.focusRequester(actionFocus)) {
-                    Text("Abbrechen")
+                    Text(tr("Abbrechen", "Cancel"))
                 }
             }
             is BoxUi.Paired -> {
-                StatusLine("✓ Verbunden mit „${s.box.name}“ (${s.box.ip})", ok = true)
+                StatusLine(tr("✓ Verbunden mit „${s.box.name}“ (${s.box.ip})", "✓ Connected to “${s.box.name}” (${s.box.ip})"), ok = true)
                 s.areaName?.let {
-                    StatusLine("Die Sync Box nutzt den Entertainment-Bereich „$it“. AmbiSync übergibt bei HDMI an die Box.")
+                    StatusLine(tr("Die Sync Box nutzt den Entertainment-Bereich „$it“. AmbiSync übergibt bei HDMI an die Box.", "The Sync Box uses the entertainment area “$it”. AmbiSync hands HDMI over to the box."))
                 }
-                OutlinedButton(onClick = { store.clear(); search() }) { Text("Entkoppeln") }
+                OutlinedButton(onClick = { store.clear(); search() }) { Text(tr("Entkoppeln", "Unpair")) }
             }
             is BoxUi.Failed -> {
                 StatusLine(s.message, error = true)
                 Button(
                     onClick = { if (s.box != null) ui = BoxUi.Found(s.box) else search() },
                     modifier = Modifier.focusRequester(actionFocus),
-                ) { Text("Erneut versuchen") }
+                ) { Text(tr("Erneut versuchen", "Try again")) }
             }
         }
     }

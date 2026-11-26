@@ -1,5 +1,6 @@
 package app.ambisync.quick
 
+import app.ambisync.tr
 import android.accessibilityservice.AccessibilityService
 import android.graphics.PixelFormat
 import android.os.Handler
@@ -84,10 +85,10 @@ class QuickPanel(private val service: AccessibilityService) {
 
     private val colorRows = listOf(
         Row.Mode,
-        Row.Number("Helligkeit", 0.1f, 1f, 0.05f, { it.brightness }, { s, v -> s.copy(brightness = v) }, ::percent),
-        Row.Number("Farbintensität", 0.5f, 2f, 0.05f, { it.saturation }, { s, v -> s.copy(saturation = v) }, ::percent),
-        Row.Number("Reaktion", 0f, 600f, 20f, { it.smoothingMs }, { s, v -> s.copy(smoothingMs = v) }, { "${it.roundToInt()} ms" }),
-        Row.Number("Kontrast", 0.6f, 2.2f, 0.1f, { it.gamma }, { s, v -> s.copy(gamma = v) }, { String.format(Locale.GERMANY, "%.1f", it) }),
+        Row.Number(tr("Helligkeit", "Brightness"), 0.1f, 1f, 0.05f, { it.brightness }, { s, v -> s.copy(brightness = v) }, ::percent),
+        Row.Number(tr("Farbintensität", "Colour intensity"), 0.5f, 2f, 0.05f, { it.saturation }, { s, v -> s.copy(saturation = v) }, ::percent),
+        Row.Number(tr("Reaktion", "Response"), 0f, 600f, 20f, { it.smoothingMs }, { s, v -> s.copy(smoothingMs = v) }, { "${it.roundToInt()} ms" }),
+        Row.Number(tr("Kontrast", "Contrast"), 0.6f, 2.2f, 0.1f, { it.gamma }, { s, v -> s.copy(gamma = v) }, { String.format(Locale.GERMANY, "%.1f", it) }),
     )
 
     /**
@@ -276,7 +277,7 @@ class QuickPanel(private val service: AccessibilityService) {
             Spacer(Modifier.height(6.dp))
             val activeProfile by SyncController.profile.collectAsState()
             androidx.compose.runtime.LaunchedEffect(activeProfile) { color.value = ColorStore(service).load(activeProfile) }
-            Text(statusText(state, source) + if (state is LightState.Streaming) " · Profil ${activeProfile.label()}" else "", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(statusText(state, source) + if (state is LightState.Streaming) tr(" · Profil ${activeProfile.label()}", " · profile ${activeProfile.label()}") else "", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (colors.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -290,11 +291,11 @@ class QuickPanel(private val service: AccessibilityService) {
                 val (title, value, fraction) = when (row) {
                     Row.Mode -> Triple("Sync", modeText(state, override), null)
                     Row.BoxBrightness -> Triple(
-                        "Helligkeit (Box)",
+                        tr("Helligkeit (Box)", "Brightness (box)"),
                         brightness?.let { "${(it / 2f).roundToInt()} %" } ?: "…",
                         brightness?.let { it / 200f },
                     )
-                    Row.BoxIntensity -> Triple("Intensität (Box)", intensity?.let { intensityLabel(it) } ?: "…", null)
+                    Row.BoxIntensity -> Triple(tr("Intensität (Box)", "Intensity (box)"), intensity?.let { intensityLabel(it) } ?: "…", null)
                     is Row.Number -> {
                         val v = row.get(settings)
                         Triple(row.title, row.format(v), (v - row.min) / (row.max - row.min))
@@ -304,15 +305,25 @@ class QuickPanel(private val service: AccessibilityService) {
                 Spacer(Modifier.height(8.dp))
             }
             Spacer(Modifier.weight(1f))
+            val drm by SyncController.protectedContent.collectAsState()
+            val night by SyncController.night.collectAsState()
+            if (drm) {
+                Text(tr("Bild geschützt (DRM) – keine Lichtfarben möglich.", "Picture protected (DRM) – no light colours possible."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                Spacer(Modifier.height(8.dp))
+            }
+            if (night) {
+                Text(tr("Nachtmodus aktiv – Helligkeit reduziert.", "Night mode active – brightness reduced."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
+            }
             if (state is LightState.SyncBox) {
                 Text(
-                    "HDMI läuft über die Sync Box – die Werte oben steuern die Box.",
+                    tr("HDMI läuft über die Sync Box – die Werte oben steuern die Box.", "HDMI runs through the Sync Box – the values above control the box."),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(8.dp))
             }
-            Text("▲▼ wählen · ◀▶ ändern · Zurück schließt", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr("▲▼ wählen · ◀▶ ändern · Zurück schließt", "▲▼ select · ◀▶ change · Back closes"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 
@@ -356,27 +367,27 @@ class QuickPanel(private val service: AccessibilityService) {
     }
 
     private fun statusText(state: LightState, source: Source?): String = when (state) {
-        LightState.Off -> "Lichtsync ist aus"
-        LightState.NotConfigured -> "Nicht eingerichtet"
-        is LightState.Idle -> "Pausiert"
-        LightState.Starting -> "Startet …"
-        is LightState.Streaming -> if (state.frozen) "Licht gehalten" else "Synchronisiert · ${state.areaName}"
-        is LightState.SyncBox -> "Sync Box synchronisiert (HDMI)"
-        is LightState.Error -> "Fehler: ${state.message}"
+        LightState.Off -> tr("Lichtsync ist aus", "Light sync is off")
+        LightState.NotConfigured -> tr("Nicht eingerichtet", "Not set up")
+        is LightState.Idle -> tr("Pausiert", "Paused")
+        LightState.Starting -> tr("Startet …", "Starting …")
+        is LightState.Streaming -> if (state.frozen) tr("Licht gehalten", "Light held") else tr("Synchronisiert · ${state.areaName}", "Syncing · ${state.areaName}")
+        is LightState.SyncBox -> tr("Sync Box synchronisiert (HDMI)", "Sync Box is syncing (HDMI)")
+        is LightState.Error -> tr("Fehler: ${state.message}", "Error: ${state.message}")
     } + if (source is Source.Hdmi) " · HDMI" else ""
 
     private fun modeText(state: LightState, override: Override): String =
-        if (state == LightState.Off) "Aus (starten mit ▶)" else when (override) {
-            Override.Auto -> "Automatisch"
-            Override.AlwaysOn -> "Immer an"
-            Override.Off -> "Aus"
+        if (state == LightState.Off) tr("Aus (starten mit ▶)", "Off (start with ▶)") else when (override) {
+            Override.Auto -> tr("Automatisch", "Automatic")
+            Override.AlwaysOn -> tr("Immer an", "Always on")
+            Override.Off -> tr("Aus", "Off")
         }
 
     private fun intensityLabel(value: String) = when (value) {
-        "subtle" -> "Dezent"
-        "moderate" -> "Mittel"
-        "high" -> "Hoch"
-        "intense" -> "Intensiv"
+        "subtle" -> tr("Dezent", "Subtle")
+        "moderate" -> tr("Mittel", "Moderate")
+        "high" -> tr("Hoch", "High")
+        "intense" -> tr("Intensiv", "Intense")
         else -> value
     }
 

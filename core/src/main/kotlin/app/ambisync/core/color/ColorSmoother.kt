@@ -15,6 +15,13 @@ class ColorSmoother(@Volatile var timeConstantMs: Float = 100f) {
         colors.forEach { targets[it.channelId] = it.color }
     }
 
+    /** Jump to the targets immediately (scene cut). */
+    @Synchronized
+    fun snap() {
+        current.clear()
+        current.putAll(targets)
+    }
+
     @Synchronized
     fun step(dtMs: Float): List<ChannelColor> {
         val alpha = if (timeConstantMs <= 0f) 1f else (1 - exp(-dtMs / timeConstantMs)).coerceIn(0f, 1f)

@@ -1,5 +1,6 @@
 package app.ambisync.ui.color
 
+import app.ambisync.tr
 import androidx.compose.foundation.background
 import app.ambisync.ui.LocalAutoFocus
 import androidx.compose.foundation.layout.Arrangement
@@ -43,6 +44,7 @@ import androidx.tv.material3.ListItem
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
+import app.ambisync.core.color.ColorMode
 import app.ambisync.core.color.ColorProfile
 import app.ambisync.core.color.ColorSettings
 import app.ambisync.data.ColorStore
@@ -65,25 +67,25 @@ private class Setting(
 private fun percent(v: Float) = "${(v * 100).roundToInt()} %"
 
 private val settingsList = listOf(
-    Setting("Helligkeit", "Gesamthelligkeit der Lampen", 0.1f, 1f, 0.05f, { it.brightness }, { s, v -> s.copy(brightness = v) }, ::percent),
+    Setting(tr("Helligkeit", "Brightness"), tr("Gesamthelligkeit der Lampen", "Overall brightness of the lamps"), 0.1f, 1f, 0.05f, { it.brightness }, { s, v -> s.copy(brightness = v) }, ::percent),
     Setting(
-        "Sättigung", "Mehr Sättigung gleicht das blasse Bild von HDR-Inhalten aus (100 % = unverändert)",
+        tr("Sättigung", "Saturation"), tr("Mehr Sättigung gleicht das blasse Bild von HDR-Inhalten aus (100 % = unverändert)", "More saturation compensates the pale capture of HDR content (100 % = unchanged)"),
         0.5f, 2f, 0.05f, { it.saturation }, { s, v -> s.copy(saturation = v) }, ::percent,
     ),
     Setting(
-        "Glättung", "Wie weich die Lampen Farbwechseln folgen (0 = sofort)",
+        tr("Glättung", "Smoothing"), tr("Wie weich die Lampen Farbwechseln folgen (0 = sofort)", "How smoothly the lamps follow colour changes (0 = instantly)"),
         0f, 600f, 20f, { it.smoothingMs }, { s, v -> s.copy(smoothingMs = v) }, { "${it.roundToInt()} ms" },
     ),
     Setting(
-        "Mindesthelligkeit", "Lampen gehen bei dunklen Szenen nicht ganz aus",
+        tr("Mindesthelligkeit", "Minimum brightness"), tr("Lampen gehen bei dunklen Szenen nicht ganz aus", "Lamps never go fully dark in dark scenes"),
         0f, 0.3f, 0.01f, { it.minBrightness }, { s, v -> s.copy(minBrightness = v) }, ::percent,
     ),
     Setting(
-        "Kontrast (Gamma)", "Höher = dunkle Töne dunkler, Licht ruhiger; 1,0 = neutral",
+        tr("Kontrast (Gamma)", "Contrast (gamma)"), tr("Höher = dunkle Töne dunkler, Licht ruhiger; 1,0 = neutral", "Higher = darker dark tones, calmer light; 1.0 = neutral"),
         0.6f, 2.2f, 0.1f, { it.gamma }, { s, v -> s.copy(gamma = v) }, { String.format(Locale.GERMANY, "%.1f", it) },
     ),
     Setting(
-        "Bildrand je Lampe", "Wie weit eine Lampe vom Rand ins Bild schaut",
+        tr("Bildrand je Lampe", "Edge area per lamp"), tr("Wie weit eine Lampe vom Rand ins Bild schaut", "How far a lamp looks into the picture from the edge"),
         0.05f, 0.4f, 0.05f, { it.edgeDepth }, { s, v -> s.copy(edgeDepth = v) }, ::percent,
     ),
 )
@@ -91,19 +93,62 @@ private val settingsList = listOf(
 fun ColorProfile.label(): String = when (this) {
     ColorProfile.Standard -> "Standard"
     ColorProfile.Hdr -> "HDR"
-    ColorProfile.Calm -> "Ruhig"
+    ColorProfile.Calm -> tr("Ruhig", "Calm")
+    ColorProfile.Game -> tr("Spiel", "Game")
 }
 
 private fun ColorProfile.explanation(): String = when (this) {
-    ColorProfile.Standard -> "Für normale Videos und Filme (SDR)."
-    ColorProfile.Hdr -> "Wird automatisch genutzt, sobald HDR10, HLG oder Dolby Vision läuft."
-    ColorProfile.Calm -> "Gedimmt und träge – z. B. für Startbildschirm und Menüs."
+    ColorProfile.Standard -> tr("Für normale Videos und Filme (SDR).", "For regular videos and films (SDR).")
+    ColorProfile.Hdr -> tr("Wird automatisch genutzt, sobald HDR10, HLG oder Dolby Vision läuft.", "Used automatically as soon as HDR10, HLG or Dolby Vision is playing.")
+    ColorProfile.Calm -> tr("Gedimmt und träge – z. B. für Startbildschirm und Menüs.", "Dimmed and slow – e.g. for home screens and menus.")
+    ColorProfile.Game -> tr("Ohne Glättung, schnellste Reaktion. Automatisch bei Spielkonsolen an HDMI (ohne Sync Box).", "No smoothing, fastest response. Used automatically for game consoles on HDMI (without Sync Box).")
 }
 
 private class AppEntry(val packageName: String, val label: String)
 
+/** Options shared by all profiles: colour mode, scene cuts, static overlays. */
 @Composable
-fun ColorScreen() {
+private fun GeneralOptions(store: ColorStore) {
+    var general by remember { mutableStateOf(store.loadGeneral()) }
+    fun save(g: ColorStore.General) {
+        general = g
+        store.saveGeneral(g)
+        SyncController.onGeneralEdited(g)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        ListItem(
+            selected = false,
+            onClick = {
+                save(general.copy(colorMode = if (general.colorMode == ColorMode.Average) ColorMode.Vivid else ColorMode.Average))
+            },
+            headlineContent = { Text(tr("Farbmodus", "Colour mode")) },
+            supportingContent = {
+                Text(
+                    if (general.colorMode == ColorMode.Average) tr("Natürlich: Mittelwert des Bildrands", "Natural: average of the picture edge")
+                    else tr("Kräftig: stärkster Farbton des Bildrands", "Vivid: strongest hue of the picture edge"),
+                )
+            },
+            trailingContent = { Text(if (general.colorMode == ColorMode.Average) tr("Natürlich", "Natural") else tr("Kräftig", "Vivid")) },
+        )
+        ListItem(
+            selected = false,
+            onClick = { save(general.copy(sceneCuts = !general.sceneCuts)) },
+            headlineContent = { Text(tr("Szenenwechsel erkennen", "Detect scene cuts")) },
+            supportingContent = { Text(tr("Bei harten Schnitten springt das Licht sofort, sonst bleibt es weich", "On hard cuts the light jumps immediately, otherwise it stays smooth")) },
+            trailingContent = { androidx.tv.material3.Switch(checked = general.sceneCuts, onCheckedChange = null) },
+        )
+        ListItem(
+            selected = false,
+            onClick = { save(general.copy(ignoreStaticOverlays = !general.ignoreStaticOverlays)) },
+            headlineContent = { Text(tr("Logos ignorieren", "Ignore logos")) },
+            supportingContent = { Text(tr("Senderlogos und Einblendungen, die stillstehen, färben die Lampen nicht", "Channel logos and static overlays do not tint the lamps")) },
+            trailingContent = { androidx.tv.material3.Switch(checked = general.ignoreStaticOverlays, onCheckedChange = null) },
+        )
+    }
+}
+
+@Composable
+fun ColorScreen(onCalibrate: () -> Unit = {}) {
     val context = LocalContext.current
     val store = remember { ColorStore(context) }
     val activeProfile by SyncController.profile.collectAsState()
@@ -115,7 +160,7 @@ fun ColorScreen() {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { loadAppEntries(context) }
     }
     val colors by SyncController.colors.collectAsState()
-    ColorContent(store, activeProfile, hdr, editing, { editing = it }, settings, { settings = it }, apps, appVersion, { appVersion++ }, colors)
+    ColorContent(store, activeProfile, hdr, editing, { editing = it }, settings, { settings = it }, apps, appVersion, { appVersion++ }, colors, onCalibrate)
 }
 
 private fun loadAppEntries(context: android.content.Context): List<AppEntry> {
@@ -144,6 +189,7 @@ private fun ColorContent(
     appVersion: Int,
     bumpApps: () -> Unit,
     colors: List<app.ambisync.core.color.ChannelColor>,
+    onCalibrate: () -> Unit,
 ) {
     val firstFocus = remember { FocusRequester() }
     val autoFocus = LocalAutoFocus.current
@@ -163,17 +209,17 @@ private fun ColorContent(
             .fillMaxSize()
             .padding(start = 40.dp, end = 48.dp, top = 40.dp, bottom = 16.dp),
     ) {
-        Text("Farbe", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onBackground)
+        Text(tr("Farbe", "Colour"), style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onBackground)
         Spacer(Modifier.height(8.dp))
         Text(
-"Jedes Profil hat eigene Werte. Mit ◀ ▶ einstellen – ist das Profil gerade aktiv, siehst du die Wirkung sofort.",
+tr("Jedes Profil hat eigene Werte. Mit ◀ ▶ einstellen – ist das Profil gerade aktiv, siehst du die Wirkung sofort.", "Each profile has its own values. Adjust with ◀ ▶ – if the profile is active, you see the effect immediately."),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ColorProfile.entries.forEach { profile ->
-                val title = profile.label() + if (profile == activeProfile) " · aktiv" else ""
+                val title = profile.label() + if (profile == activeProfile) tr(" · aktiv", " · active") else ""
                 val mod = if (profile == ColorProfile.entries.first()) Modifier.focusRequester(firstFocus) else Modifier
                 if (profile == editing) {
                     androidx.tv.material3.Button(onClick = { setEditing(profile) }, modifier = mod) { Text(title) }
@@ -184,7 +230,7 @@ private fun ColorContent(
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            editing.explanation() + if (hdr != app.ambisync.core.color.HdrMode.Sdr) " Gerade läuft HDR." else "",
+            editing.explanation() + if (hdr != app.ambisync.core.color.HdrMode.Sdr) tr(" Gerade läuft HDR.", " HDR is playing right now.") else "",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -199,18 +245,36 @@ private fun ColorContent(
                         modifier = Modifier,
                     )
                 }
+                item(key = "general-header") {
+                    Spacer(Modifier.height(20.dp))
+                    Text(tr("Für alle Profile", "For all profiles"), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
+                    Spacer(Modifier.height(4.dp))
+                }
+                item(key = "general") {
+                    GeneralOptions(store)
+                }
+                item(key = "calibrate") {
+                    Spacer(Modifier.height(8.dp))
+                    ListItem(
+                        selected = false,
+                        onClick = onCalibrate,
+                        headlineContent = { Text(tr("Lampen kalibrieren", "Calibrate lamps")) },
+                        supportingContent = { Text(tr("Weißabgleich je Lampe mit Testfarben am Bildschirm", "White balance per lamp with test colours on screen")) },
+                        trailingContent = { Text("▶") },
+                    )
+                }
                 item(key = "reset") {
                     Spacer(Modifier.height(12.dp))
                     OutlinedButton(onClick = { store.reset(editing); update(editing.defaults()) }) {
-                        Text("„${editing.label()}“ zurücksetzen")
+                        Text(tr("„${editing.label()}“ zurücksetzen", "Reset “${editing.label()}”"))
                     }
                 }
                 item(key = "apps-header") {
                     Spacer(Modifier.height(24.dp))
-                    Text("Profil je App", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
+                    Text(tr("Profil je App", "Profile per app"), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "Gilt ohne HDR. Mit OK zwischen „Standard“ und „Ruhig“ wechseln.",
+                        tr("Gilt ohne HDR. Mit OK zwischen „Standard“ und „Ruhig“ wechseln.", "Applies without HDR. Press OK to switch between “Standard” and “Calm”."),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -232,10 +296,10 @@ private fun ColorContent(
                 }
             }
             Column(Modifier.width(140.dp)) {
-                Text("Lampen jetzt", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground)
+                Text(tr("Lampen jetzt", "Lamps now"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground)
                 Spacer(Modifier.height(8.dp))
                 if (colors.isEmpty()) {
-                    Text("Sync läuft gerade nicht", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(tr("Sync läuft gerade nicht", "Sync is not running"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     colors.chunked(3).forEach { row ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

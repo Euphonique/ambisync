@@ -1,5 +1,6 @@
 package app.ambisync.sync
 
+import app.ambisync.tr
 import android.content.Context
 import android.util.Log
 import app.ambisync.capture.CaptureEngine
@@ -81,17 +82,68 @@ object SyncController {
     private val _hdr = MutableStateFlow(HdrMode.Sdr)
     val hdr: StateFlow<HdrMode> = _hdr.asStateFlow()
 
+    private val _night = MutableStateFlow(false)
+    /** Night mode currently dims the lights. */
+    val night: StateFlow<Boolean> = _night.asStateFlow()
+    @Volatile private var nightDim = 0.5f
+
+    private val _calibrating = MutableStateFlow(false)
+    /** While true the calibration screen is shown: sync is forced on with neutral colour settings. */
+    val calibrating: StateFlow<Boolean> = _calibrating.asStateFlow()
+
+    private val _protectedContent = MutableStateFlow(false)
+    /** The app plays but the capture stays black for a while: probably DRM-protected video. */
+    val protectedContent: StateFlow<Boolean> = _protectedContent.asStateFlow()
+
+    /** White balance per channel of the active area; updated live by the calibration screen. */
+    @Volatile var gains: Map<Int, app.ambisync.core.color.ChannelGains> = emptyMap()
+
+    /** Settings before night mode / calibration are applied. */
+    @Volatile private var baseSettings = ColorSettings()
+
+    private fun applyEffective() {
+        val base = baseSettings
+        settings = when {
+            _calibrating.value -> CALIBRATION_SETTINGS
+            _night.value -> base.copy(brightness = base.brightness * nightDim)
+            else -> base
+        }
+    }
+
+    /** Called when the options shared by all profiles changed; applies them live. */
+    fun onGeneralEdited(g: app.ambisync.data.ColorStore.General) {
+        baseSettings = baseSettings.copy(colorMode = g.colorMode, sceneCuts = g.sceneCuts, ignoreStaticOverlays = g.ignoreStaticOverlays)
+        applyEffective()
+    }
+
     /** Called when a profile was edited; applies it live if it is the active one. */
     fun onProfileEdited(profile: ColorProfile, edited: ColorSettings) {
-        if (profile == _profile.value) settings = edited
+        if (profile == _profile.value) {
+            baseSettings = edited
+            applyEffective()
+        }
     }
+
+    /** Enters or leaves the calibration (starts the sync service if needed). */
+    fun setCalibrating(context: Context, on: Boolean) {
+        _calibrating.value = on
+        applyEffective()
+        if (on && runner == null) app.ambisync.service.SyncService.start(context)
+    }
+
+    /** Neutral settings so the calibration sees the lamps' real colour response. */
+    private val CALIBRATION_SETTINGS = ColorSettings(
+        saturation = 1f, gamma = 1f, brightness = 1f, minBrightness = 0f, smoothingMs = 80f,
+        sceneCuts = false, ignoreStaticOverlays = false,
+    )
 
     private var runner: Runner? = null
 
     @Synchronized
     fun start(context: Context) {
         if (runner != null) return
-        settings = ColorStore(context).load(_profile.value)
+        baseSettings = ColorStore(context).load(_profile.value)
+        applyEffective()
         _override.value = runCatching {
             Override.valueOf(context.getSharedPreferences("sync", Context.MODE_PRIVATE).getString("override", null) ?: "Auto")
         }.getOrDefault(Override.Auto)
@@ -138,6 +190,7 @@ object SyncController {
         private var lastSyncBoxCheck = 0L
         private var lastHdrCheck = 0L
         private val colorStore = ColorStore(context)
+        private val nightStore = app.ambisync.data.NightStore(context)
 
         /** Last action applied while idle; decides whether the stored snapshot is still the "before" state. */
         private var lastIdleAction: LightAction? = null
@@ -205,8 +258,8 @@ object SyncController {
                 source = source,
                 sourceEnabled = rules.isEnabled(source),
                 syncBoxUsable = syncBox != null && now >= syncBoxDownUntil,
-                override = _override.value,
-                playback = playback,
+                override = if (_calibrating.value) Override.AlwaysOn else _override.value,
+                playback = if (_calibrating.value) Playback.Unknown else playback,
                 behavior = behaviorStore.load(),
             )
             orchestrator.update(inputs, now)?.let { newTarget ->
@@ -219,6 +272,11 @@ object SyncController {
             }
 
             updateProfile(detector, source, now)
+
+            // Playing app, but the capture has been black for a while: DRM-protected video (secure layer).
+            val session = own
+            _protectedContent.value = session != null && target == Target.Own(false) && source is Source.App &&
+                playback == Playback.Playing && session.blackForMs() > 8_000
 
             // Keep the chosen state healthy.
             val t = target
@@ -253,11 +311,17 @@ object SyncController {
                 _hdr.value = HdrMode.Sdr
             }
             val assigned = if (source is Source.App) colorStore.appProfile(source.packageName) else ColorProfile.Standard
-            val profile = ColorProfile.select(_hdr.value, assigned)
-            if (profile != _profile.value) {
-                Log.i(TAG, "Profile: $profile")
+            val game = source is Source.Hdmi && source.isGame
+            val profile = ColorProfile.select(_hdr.value, assigned, game)
+            val nightNow = nightStore.isActiveNow()
+            nightDim = nightStore.dim
+            if (profile != _profile.value || nightNow != _night.value) {
+                if (profile != _profile.value) Log.i(TAG, "Profile: $profile")
+                if (nightNow != _night.value) Log.i(TAG, "Night mode: $nightNow")
                 _profile.value = profile
-                settings = colorStore.load(profile)
+                _night.value = nightNow
+                baseSettings = colorStore.load(profile)
+                applyEffective()
             }
         }
 
@@ -282,7 +346,7 @@ object SyncController {
                     } catch (e: Exception) {
                         Log.w(TAG, "Sync Box not reachable, falling back to own capture", e)
                         syncBoxDownUntil = System.currentTimeMillis() + 60_000
-                        publish(LightState.Error("Sync Box nicht erreichbar – nutze eigene Aufnahme"))
+                        publish(LightState.Error(tr("Sync Box nicht erreichbar – nutze eigene Aufnahme", "Sync Box not reachable – using own capture")))
                     }
                 }
                 is Target.Idle -> {
@@ -369,7 +433,7 @@ object SyncController {
             val client = bridge.client()
             repeat(12) {
                 val area = client.entertainmentAreas(bridge.appKey).firstOrNull { it.id == areaId }
-                    ?: throw IllegalStateException("Entertainment-Bereich nicht mehr vorhanden")
+                    ?: throw IllegalStateException(tr("Entertainment-Bereich nicht mehr vorhanden", "Entertainment area no longer exists"))
                 if (area.status != "active" || it == 11) return area
                 Thread.sleep(500)
             }
@@ -392,12 +456,32 @@ object SyncController {
         /** While frozen the last colours keep being sent, new frames are ignored. */
         @Volatile var frozen = false
 
+        /** Since when the last frames were completely black (0 = not black). */
+        @Volatile private var blackSince = 0L
+
+        fun blackForMs(): Long = blackSince.let { if (it == 0L) 0L else System.currentTimeMillis() - it }
+
+        private fun trackBlack(frame: app.ambisync.core.capture.Frame) {
+            val p = frame.pixels
+            var black = true
+            var i = 0
+            while (i < p.size) {
+                if ((p[i].toInt() and 0xFF) > 12 || (p[i + 1].toInt() and 0xFF) > 12 || (p[i + 2].toInt() and 0xFF) > 12) {
+                    black = false
+                    break
+                }
+                i += 16 // every 4th pixel is enough
+            }
+            blackSince = if (!black) 0L else if (blackSince == 0L) System.currentTimeMillis() else blackSince
+        }
+
         val isRunning: Boolean get() = streamer?.isRunning == true
 
         fun start() {
             val engine = ColorEngine(area.channels, settings)
             val smoother = ColorSmoother(settings.smoothingMs)
-            val s = HueStreamer(bridge, area.id, smoother) { colors ->
+            gains = app.ambisync.data.CalibrationStore(context).load(area.id)
+            val s = HueStreamer(bridge, area.id, smoother, gains = { gains }) { colors ->
                 val now = System.nanoTime()
                 if (now - lastUiUpdate > 100_000_000L) {
                     lastUiUpdate = now
@@ -407,10 +491,13 @@ object SyncController {
             s.start()
             streamer = s
             val l = CaptureEngine.FrameListener { frame ->
+                trackBlack(frame)
                 if (frozen) return@FrameListener
                 engine.settings = settings
                 smoother.timeConstantMs = settings.smoothingMs
                 smoother.setTargets(engine.process(frame))
+                // Hard scene cut: jump instead of fading through unrelated colours.
+                if (engine.lastFrameWasCut) smoother.snap()
             }
             listener = l
             CaptureEngine.addListener(l)

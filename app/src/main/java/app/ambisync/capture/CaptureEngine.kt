@@ -1,5 +1,6 @@
 package app.ambisync.capture
 
+import app.ambisync.tr
 import android.content.Context
 import android.util.Log
 import app.ambisync.adb.AdbSelfClient
@@ -85,11 +86,11 @@ object CaptureEngine {
             while (active) {
                 try {
                     runSession { backoffMs = 1_000L }
-                    if (active) throw EOFException("Bildstrom beendet")
+                    if (active) throw EOFException(tr("Bildstrom beendet", "Picture stream ended"))
                 } catch (e: Exception) {
                     if (!active) break
                     val reason = CaptureState.reasonOf(e)
-                    appendLog("Fehler: ${e.message ?: e.javaClass.simpleName}")
+                    appendLog(tr("Fehler: ${e.message ?: e.javaClass.simpleName}", "Error: ${e.message ?: e.javaClass.simpleName}"))
                     publish(CaptureState.Error(reason, e.message ?: e.javaClass.simpleName, backoffMs))
                 }
                 try {
@@ -103,13 +104,13 @@ object CaptureEngine {
 
         private fun runSession(onRunning: () -> Unit) {
             publish(CaptureState.Connecting)
-            appendLog("Verbinde mit ADB (localhost) …")
+            appendLog(tr("Verbinde mit ADB (localhost) …", "Connecting to ADB (localhost) …"))
             val dadb = AdbSelfClient(context).connect()
             session = dadb
             try {
                 if (!active) return
                 publish(CaptureState.StartingHelper)
-                appendLog("Starte Capture-Helper …")
+                appendLog(tr("Starte Capture-Helper …", "Starting capture helper …"))
                 val helper = HelperLauncher(context).start(dadb, config) { appendLog(it) }
                 helper.frames.use {
                     readFrames(FrameReader(helper.frames.source.inputStream()), onRunning)
@@ -137,7 +138,7 @@ object CaptureEngine {
                 if (!announced) {
                     announced = true
                     onRunning()
-                    appendLog("Empfange ${frame.width}×${frame.height}")
+                    appendLog(tr("Empfange ${frame.width}×${frame.height}", "Receiving ${frame.width}×${frame.height}"))
                     publish(CaptureState.Running(frame.width, frame.height, 0f))
                 }
 

@@ -1,5 +1,6 @@
 package app.ambisync.ui.sources
 
+import app.ambisync.tr
 import android.content.Intent
 import app.ambisync.ui.LocalAutoFocus
 import android.graphics.drawable.Drawable
@@ -80,22 +81,44 @@ private fun SourcesListContent(
     bump: () -> Unit,
     firstFocus: FocusRequester,
 ) {
+    val context = LocalContext.current
+    val games = remember { app.ambisync.source.GameInputs(context) }
+    val hdmiInputs = remember { games.hdmiInputs() }
     LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
         item(key = "hdmi") {
             version.let { }
             Toggle(
-                title = "HDMI-Eingänge",
-                subtitle = if (hasSyncBox && rules.useSyncBox) "über die Sync Box" else "AmbiSync nimmt das Bild selbst auf",
+                title = tr("HDMI-Eingänge", "HDMI inputs"),
+                subtitle = if (hasSyncBox && rules.useSyncBox) tr("über die Sync Box", "via the Sync Box") else tr("AmbiSync nimmt das Bild selbst auf", "AmbiSync captures the picture itself"),
                 checked = rules.hdmiEnabled,
                 onToggle = { rules.hdmiEnabled = !rules.hdmiEnabled; bump() },
                 modifier = Modifier.focusRequester(firstFocus),
             )
         }
+        items(hdmiInputs, key = { "game-" + it.id }) { input ->
+            version.let { }
+            val mode = games.mode(input.id)
+            val detected = games.isGame(input.id)
+            Toggle(
+                title = tr("Spielmodus: ${input.label}", "Game mode: ${input.label}"),
+                subtitle = when (mode) {
+                    app.ambisync.source.GameInputs.Mode.Auto -> tr("Automatisch – ", "Automatic – ") + if (detected) tr("Konsole erkannt", "console detected") else tr("keine Konsole erkannt", "no console detected")
+                    app.ambisync.source.GameInputs.Mode.On -> tr("Immer an (ohne Glättung)", "Always on (no smoothing)")
+                    app.ambisync.source.GameInputs.Mode.Off -> tr("Aus", "Off")
+                },
+                checked = detected,
+                onToggle = {
+                    val next = app.ambisync.source.GameInputs.Mode.entries.let { it[(it.indexOf(mode) + 1) % it.size] }
+                    games.setMode(input.id, next)
+                    bump()
+                },
+            )
+        }
         if (hasSyncBox) item(key = "syncbox") {
             version.let { }
             Toggle(
-                title = "Sync Box für HDMI nutzen",
-                subtitle = "Aus: AmbiSync synct auch HDMI selbst",
+                title = tr("Sync Box für HDMI nutzen", "Use Sync Box for HDMI"),
+                subtitle = tr("Aus: AmbiSync synct auch HDMI selbst", "Off: AmbiSync also syncs HDMI itself"),
                 checked = rules.useSyncBox,
                 onToggle = { rules.useSyncBox = !rules.useSyncBox; bump() },
             )
@@ -103,8 +126,8 @@ private fun SourcesListContent(
         item(key = "home") {
             version.let { }
             Toggle(
-                title = "Startbildschirm",
-                subtitle = "Launcher, z. B. Google TV oder Projectivy",
+                title = tr("Startbildschirm", "Home screen"),
+                subtitle = tr("Launcher, z. B. Google TV oder Projectivy", "Launchers, e.g. Google TV or Projectivy"),
                 checked = rules.homeEnabled,
                 onToggle = { rules.homeEnabled = !rules.homeEnabled; bump() },
             )
@@ -112,8 +135,8 @@ private fun SourcesListContent(
         item(key = "tuner") {
             version.let { }
             Toggle(
-                title = "TV-Programm",
-                subtitle = "Antenne, Kabel, Satellit",
+                title = tr("TV-Programm", "Live TV"),
+                subtitle = tr("Antenne, Kabel, Satellit", "Antenna, cable, satellite"),
                 checked = rules.tunerEnabled,
                 onToggle = { rules.tunerEnabled = !rules.tunerEnabled; bump() },
             )
@@ -122,7 +145,7 @@ private fun SourcesListContent(
             version.let { }
             Toggle(
                 title = app.label,
-                subtitle = if (app.packageName in rules.defaultOff) "System – standardmäßig aus" else null,
+                subtitle = if (app.packageName in rules.defaultOff) tr("System – standardmäßig aus", "System – off by default") else null,
                 checked = rules.isAppEnabled(app.packageName),
                 onToggle = { rules.setAppEnabled(app.packageName, !rules.isAppEnabled(app.packageName)); bump() },
                 icon = app.icon,

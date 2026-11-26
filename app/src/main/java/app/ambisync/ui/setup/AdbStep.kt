@@ -1,5 +1,6 @@
 package app.ambisync.ui.setup
 
+import app.ambisync.tr
 import androidx.compose.foundation.layout.Column
 import app.ambisync.ui.LocalAutoFocus
 import androidx.compose.foundation.layout.Spacer
@@ -72,21 +73,21 @@ fun AdbStep(onConnected: () -> Unit) {
             enabled = check != AdbCheck.Running,
             modifier = Modifier.focusRequester(buttonFocus),
         ) {
-            Text(if (check is AdbCheck.Failed) "Erneut versuchen" else "Verbinden")
+            Text(if (check is AdbCheck.Failed) tr("Erneut versuchen", "Try again") else tr("Verbinden", "Connect"))
         }
         Spacer(Modifier.height(16.dp))
         val (text, isError) = when (val c = check) {
             AdbCheck.NotStarted -> "" to false
-            AdbCheck.Running -> "Verbinde … Falls eine Abfrage erscheint: „Immer zulassen“ wählen." to false
-            is AdbCheck.Ok -> "Verbunden mit ${c.model}. Weiter geht's." to false
+            AdbCheck.Running -> tr("Verbinde … Falls eine Abfrage erscheint: „Immer zulassen“ wählen.", "Connecting … If a prompt appears, choose “Always allow”.") to false
+            is AdbCheck.Ok -> tr("Verbunden mit ${c.model}. Weiter geht's.", "Connected to ${c.model}. Let's continue.") to false
             is AdbCheck.Failed -> when (c.reason) {
                 AdbSelfException.Reason.Disabled ->
-                    "Netzwerk-Debugging ist aus. Einstellungen → System → Info → 7× auf „Build“ " +
-                        "(Entwickleroptionen freischalten), dann in den Entwickleroptionen " +
-                        "„USB-Debugging“ und – falls vorhanden – „Netzwerk-Debugging“ aktivieren."
+                    tr("Netzwerk-Debugging ist aus. Einstellungen → System → Info → 7× auf „Build“ ", "Network debugging is off. Settings → System → About → press “Build” 7 times ") +
+                        tr("(Entwickleroptionen freischalten), dann in den Entwickleroptionen ", "(unlock developer options), then in the developer options ") +
+                        tr("„USB-Debugging“ und – falls vorhanden – „Netzwerk-Debugging“ aktivieren.", "enable “USB debugging” and – if available – “Network debugging”.")
                 AdbSelfException.Reason.Unauthorized ->
-                    "Die Abfrage wurde abgelehnt oder nicht beantwortet. Bitte erneut versuchen und „Immer zulassen“ wählen."
-                AdbSelfException.Reason.Failed -> "Verbindung fehlgeschlagen: ${c.message}"
+                    tr("Die Abfrage wurde abgelehnt oder nicht beantwortet. Bitte erneut versuchen und „Immer zulassen“ wählen.", "The prompt was declined or not answered. Please try again and choose “Always allow”.")
+                AdbSelfException.Reason.Failed -> tr("Verbindung fehlgeschlagen: ${c.message}", "Connection failed: ${c.message}")
             } to true
         }
         if (text.isNotEmpty()) {

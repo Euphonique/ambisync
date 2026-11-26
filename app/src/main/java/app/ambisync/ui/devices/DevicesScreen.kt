@@ -1,11 +1,13 @@
 package app.ambisync.ui.devices
 
+import app.ambisync.tr
 import androidx.compose.foundation.background
 import app.ambisync.ui.LocalAutoFocus
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -34,7 +36,7 @@ import app.ambisync.ui.setup.AreaStep
 import app.ambisync.ui.setup.BridgeStep
 import app.ambisync.ui.setup.SyncBoxStep
 
-private enum class Device(val title: String) { Bridge("Hue Bridge"), Area("Entertainment-Bereich"), SyncBox("Hue Sync Box"), Adb("Debugging (ADB)") }
+private enum class Device(val title: String) { Bridge("Hue Bridge"), Area(tr("Entertainment-Bereich", "Entertainment area")), SyncBox("Hue Sync Box"), Adb("Debugging (ADB)") }
 
 /** Devices overview; the detail pane reuses the setup wizard steps. */
 @Composable
@@ -55,10 +57,10 @@ fun DevicesScreen() {
     fun summary(device: Device): String {
         version.let { }
         return when (device) {
-            Device.Bridge -> HueStore(context).bridgeSummary() ?: "nicht gekoppelt"
-            Device.Area -> HueStore(context).areaName ?: "nicht gewählt"
-            Device.SyncBox -> SyncBoxStore(context).summary() ?: "nicht gekoppelt (optional)"
-            Device.Adb -> "Verbindung zum Fernseher prüfen"
+            Device.Bridge -> HueStore(context).bridgeSummary() ?: tr("nicht gekoppelt", "not paired")
+            Device.Area -> HueStore(context).areaName ?: tr("nicht gewählt", "not selected")
+            Device.SyncBox -> SyncBoxStore(context).summary() ?: tr("nicht gekoppelt (optional)", "not paired (optional)")
+            Device.Adb -> tr("Verbindung zum Fernseher prüfen", "Check connection to the TV")
         }
     }
 
@@ -67,7 +69,7 @@ fun DevicesScreen() {
             .fillMaxSize()
             .padding(start = 40.dp, end = 48.dp, top = 40.dp, bottom = 16.dp),
     ) {
-        Text("Geräte", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onBackground)
+        Text(tr("Geräte", "Devices"), style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onBackground)
         Spacer(Modifier.height(24.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(40.dp)) {
             Column(Modifier.width(230.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -86,7 +88,7 @@ fun DevicesScreen() {
                   androidx.compose.runtime.CompositionLocalProvider(LocalAutoFocus provides (autoFocus || detailFocus)) {
                     when (selected) {
                         Device.Bridge -> BridgeStep(onPairedChanged = { version++ })
-                        Device.Area -> AreaStep(onSelectionChanged = { version++ })
+                        Device.Area -> AreaStep(onSelectionChanged = { version++ }, listModifier = Modifier.fillMaxHeight())
                         Device.SyncBox -> SyncBoxStep()
                         Device.Adb -> AdbStep(onConnected = { version++ })
                     }

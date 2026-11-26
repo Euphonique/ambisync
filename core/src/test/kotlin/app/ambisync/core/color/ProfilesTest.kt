@@ -13,6 +13,14 @@ class ProfilesTest {
     }
 
     @Test
+    fun `game consoles always use the game profile`() {
+        assertEquals(ColorProfile.Game, ColorProfile.select(HdrMode.Sdr, ColorProfile.Standard, game = true))
+        assertEquals(ColorProfile.Game, ColorProfile.select(HdrMode.Hdr10, ColorProfile.Standard, game = true))
+        assertEquals(0f, ColorProfile.Game.defaults().smoothingMs)
+        assertEquals(ColorProfile.Standard, ColorProfile.select(HdrMode.Sdr, ColorProfile.Game), "Game is never assigned without a console")
+    }
+
+    @Test
     fun `sdr content uses the assigned profile`() {
         assertEquals(ColorProfile.Standard, ColorProfile.select(HdrMode.Sdr, ColorProfile.Standard))
         assertEquals(ColorProfile.Calm, ColorProfile.select(HdrMode.Sdr, ColorProfile.Calm))

@@ -46,4 +46,27 @@ data class ColorSettings(
     val smoothingMs: Float = 100f,
     /** Pixels with all components at or below this (0..255) count as black for letterbox detection. */
     val blackLevel: Int = 24,
+    /** How a region's colour is derived. */
+    val colorMode: ColorMode = ColorMode.Average,
+    /** On hard scene cuts the lamps jump to the new colours instead of fading. */
+    val sceneCuts: Boolean = true,
+    /** Ignore bright elements that stay put while the picture moves (channel logos, clocks). */
+    val ignoreStaticOverlays: Boolean = true,
 )
+
+enum class ColorMode {
+    /** Mean colour of the region (in linear light). Natural, can look greyish on very colourful edges. */
+    Average,
+
+    /** The most prominent saturated hue of the region. More vivid ambient light. */
+    Vivid,
+}
+
+/** Per-channel white balance gains from the calibration (1 = unchanged). */
+data class ChannelGains(val r: Float = 1f, val g: Float = 1f, val b: Float = 1f) {
+    fun apply(c: Rgb) = Rgb((c.r * r).coerceIn(0f, 1f), (c.g * g).coerceIn(0f, 1f), (c.b * b).coerceIn(0f, 1f))
+
+    companion object {
+        val NEUTRAL = ChannelGains()
+    }
+}

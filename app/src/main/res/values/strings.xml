@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">AmbiSync</string>
-    <string name="remote_service_description">Schaltet den Lichtsync mit einer Taste der Fernbedienung ein und aus. Liest keine Bildschirminhalte.</string>
+    <string name="remote_service_label">AmbiSync remote key</string>
+    <string name="remote_service_description">Switches the light sync on and off and opens the quick menu with a remote control key. Does not read any screen content.</string>
 </resources>

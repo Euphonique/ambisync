@@ -1,5 +1,6 @@
 package app.ambisync.ui.sources
 
+import app.ambisync.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -21,10 +22,10 @@ fun SourcesScreen() {
             .fillMaxSize()
             .padding(start = 40.dp, end = 48.dp, top = 40.dp, bottom = 16.dp),
     ) {
-        Text("Quellen", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onBackground)
+        Text(tr("Quellen", "Sources"), style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onBackground)
         Spacer(Modifier.height(8.dp))
         Text(
-            "Was synchronisiert wird. Änderungen gelten sofort.",
+            tr("Was synchronisiert wird. Änderungen gelten sofort.", "What gets synced. Changes apply immediately."),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

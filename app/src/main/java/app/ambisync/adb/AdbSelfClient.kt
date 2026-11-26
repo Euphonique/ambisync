@@ -1,5 +1,6 @@
 package app.ambisync.adb
 
+import app.ambisync.tr
 import android.content.Context
 import android.os.Build
 import dadb.AdbAuthException
@@ -82,9 +83,9 @@ class AdbSelfException(val reason: Reason, message: String, cause: Throwable? = 
         fun from(e: Throwable): AdbSelfException = when {
             e is AdbSelfException -> e
             e.anyCause<ConnectException>() ->
-                AdbSelfException(Reason.Disabled, "Netzwerk-Debugging (ADB) ist nicht erreichbar", e)
+                AdbSelfException(Reason.Disabled, tr("Netzwerk-Debugging (ADB) ist nicht erreichbar", "Network debugging (ADB) is not reachable"), e)
             e.anyCause<AdbAuthException>() || e.anyCause<SocketTimeoutException>() ->
-                AdbSelfException(Reason.Unauthorized, "Debugging wurde nicht erlaubt", e)
+                AdbSelfException(Reason.Unauthorized, tr("Debugging wurde nicht erlaubt", "Debugging was not allowed"), e)
             else -> AdbSelfException(Reason.Failed, e.message ?: e.javaClass.simpleName, e)
         }
 

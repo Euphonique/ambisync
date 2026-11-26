@@ -1,5 +1,6 @@
 package app.ambisync.ui.setup
 
+import app.ambisync.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,38 +39,38 @@ import app.ambisync.ui.sources.SourcesList
  */
 private enum class SetupStep(val title: String, val description: String, val optional: Boolean = false) {
     Welcome(
-        "Willkommen",
-        "AmbiSync lässt deine Philips-Hue-Lampen die Farben vom Fernsehbild übernehmen – " +
-            "für TV-Apps wie Plex oder YouTube und für HDMI-Geräte.",
+        tr("Willkommen", "Welcome"),
+        tr("AmbiSync lässt deine Philips-Hue-Lampen die Farben vom Fernsehbild übernehmen – ", "AmbiSync lets your Philips Hue lights take on the colours of the TV picture – ") +
+            tr("für TV-Apps wie Plex oder YouTube und für HDMI-Geräte.", "for TV apps like Plex or YouTube and for HDMI devices."),
     ),
     Adb(
-        "Debugging freigeben",
-        "AmbiSync nutzt Netzwerk-Debugging (ADB) des Fernsehers, um das Bild abzugreifen. " +
-            "Nach „Verbinden“ erscheint eine Abfrage – bitte „Immer zulassen“ wählen.",
+        tr("Debugging freigeben", "Allow debugging"),
+        tr("AmbiSync nutzt Netzwerk-Debugging (ADB) des Fernsehers, um das Bild abzugreifen. ", "AmbiSync uses the TV's network debugging (ADB) to capture the picture. ") +
+            tr("Nach „Verbinden“ erscheint eine Abfrage – bitte „Immer zulassen“ wählen.", "After “Connect” a prompt appears – please choose “Always allow”."),
     ),
     Bridge(
-        "Hue Bridge koppeln",
-        "AmbiSync sucht die Bridge im Netzwerk. Wähle „Kopplung starten“ und drücke dann " +
-            "innerhalb von 30 Sekunden die runde Link-Taste oben auf der Bridge.",
+        tr("Hue Bridge koppeln", "Pair Hue Bridge"),
+        tr("AmbiSync sucht die Bridge im Netzwerk. Wähle „Kopplung starten“ und drücke dann ", "AmbiSync searches the network for your bridge. Choose “Start pairing” and then press ") +
+            tr("innerhalb von 30 Sekunden die runde Link-Taste oben auf der Bridge.", "the round link button on top of the bridge within 30 seconds."),
     ),
     Area(
-        "Entertainment-Bereich wählen",
-        "Wähle den Entertainment-Bereich, den AmbiSync steuern soll. Die Lampen und ihre Positionen " +
-            "kommen aus der Hue-App; die Position bestimmt, welcher Bildrand eine Lampe steuert.",
+        tr("Entertainment-Bereich wählen", "Choose entertainment area"),
+        tr("Wähle den Entertainment-Bereich, den AmbiSync steuern soll. Die Lampen und ihre Positionen ", "Choose the entertainment area AmbiSync should control. The lights and their positions ") +
+            tr("kommen aus der Hue-App; die Position bestimmt, welcher Bildrand eine Lampe steuert.", "come from the Hue app; the position decides which edge of the picture drives a light."),
     ),
     SyncBox(
         "Hue Sync Box (optional)",
-        "Hast du eine Hue Sync Box, übernimmt sie HDMI-Quellen. AmbiSync schaltet automatisch zwischen " +
-            "Box und eigener Aufnahme um. Ohne Sync Box synct AmbiSync HDMI selbst.",
+        tr("Hast du eine Hue Sync Box, übernimmt sie HDMI-Quellen. AmbiSync schaltet automatisch zwischen ", "If you have a Hue Sync Box, it handles HDMI sources. AmbiSync switches automatically between ") +
+            tr("Box und eigener Aufnahme um. Ohne Sync Box synct AmbiSync HDMI selbst.", "the box and its own capture. Without a Sync Box, AmbiSync syncs HDMI itself."),
         optional = true,
     ),
     Sources(
-        "Quellen",
-        "Lege fest, welche Apps und Eingänge synchronisiert werden. Nur die Systemeinstellungen sind standardmäßig aus.",
+        tr("Quellen", "Sources"),
+        tr("Lege fest, welche Apps und Eingänge synchronisiert werden. Nur die Systemeinstellungen sind standardmäßig aus.", "Choose which apps and inputs are synced. Only the system settings are off by default."),
     ),
     Done(
-        "Fertig",
-        "Alles eingerichtet. Du kannst die Einstellungen jederzeit wieder ändern.",
+        tr("Fertig", "Done"),
+        tr("Alles eingerichtet. Du kannst die Einstellungen jederzeit wieder ändern.", "All set. You can change the settings at any time."),
     ),
 }
 
@@ -103,7 +104,7 @@ fun SetupWizard(onFinished: () -> Unit) {
 private fun StepRail(steps: List<SetupStep>, current: Int, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Text(
-            "Einrichtung",
+            tr("Einrichtung", "Setup"),
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onBackground,
         )
@@ -181,13 +182,13 @@ private fun StepContent(
         Spacer(Modifier.height(40.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             if (!isFirst) {
-                OutlinedButton(onClick = onBack) { Text("Zurück") }
+                OutlinedButton(onClick = onBack) { Text(tr("Zurück", "Back")) }
             }
             if (step.optional) {
-                OutlinedButton(onClick = onNext) { Text("Überspringen") }
+                OutlinedButton(onClick = onNext) { Text(tr("Überspringen", "Skip")) }
             }
             Button(onClick = onNext, enabled = canProceed, modifier = Modifier.focusRequester(nextFocus)) {
-                Text(if (isLast) "Los geht's" else "Weiter")
+                Text(if (isLast) tr("Los geht's", "Let's go") else tr("Weiter", "Next"))
             }
         }
     }
