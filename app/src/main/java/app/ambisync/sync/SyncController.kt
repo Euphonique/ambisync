@@ -16,6 +16,7 @@ import app.ambisync.core.orchestrator.Situation
 import app.ambisync.core.orchestrator.Source
 import app.ambisync.core.orchestrator.Target
 import app.ambisync.data.BehaviorStore
+import app.ambisync.data.ColorStore
 import app.ambisync.hue.EntertainmentArea
 import app.ambisync.hue.HueLights
 import app.ambisync.hue.HueStore
@@ -74,6 +75,10 @@ object SyncController {
     @Synchronized
     fun start(context: Context) {
         if (runner != null) return
+        settings = ColorStore(context).load()
+        _override.value = runCatching {
+            Override.valueOf(context.getSharedPreferences("sync", Context.MODE_PRIVATE).getString("override", null) ?: "Auto")
+        }.getOrDefault(Override.Auto)
         runner = Runner(context.applicationContext).also { it.start() }
     }
 
@@ -86,7 +91,9 @@ object SyncController {
         _colors.value = emptyList()
     }
 
-    fun setOverride(value: Override) {
+    /** Sets and persists the manual override (survives service restarts). */
+    fun setOverride(context: Context, value: Override) {
+        context.getSharedPreferences("sync", Context.MODE_PRIVATE).edit().putString("override", value.name).apply()
         _override.value = value
     }
 
@@ -177,6 +184,8 @@ object SyncController {
 
             // Keep the chosen state healthy.
             val t = target
+            // Area changed in the settings: restart streaming on the new area.
+            own?.let { session -> if (hueStore.areaId != session.area.id) stopOwn() }
             if (t is Target.Own) {
                 if (own?.isRunning != true && now >= ownRetryAt) startOwnSafely(t.frozen)
                 // A Sync Box may start syncing by itself when its HDMI input becomes active.

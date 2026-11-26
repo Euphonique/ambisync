@@ -1,6 +1,7 @@
 package app.ambisync.ui.setup
 
 import androidx.compose.foundation.Canvas
+import app.ambisync.ui.LocalAutoFocus
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -56,6 +58,7 @@ fun AreaStep(onSelectionChanged: (Boolean) -> Unit) {
     var selectedId by remember { mutableStateOf(store.areaId) }
     var reload by remember { mutableStateOf(0) }
     val firstFocus = remember { FocusRequester() }
+    val autoFocus = LocalAutoFocus.current
 
     LaunchedEffect(reload) {
         ui = AreaUi.Loading
@@ -77,14 +80,14 @@ fun AreaStep(onSelectionChanged: (Boolean) -> Unit) {
     LaunchedEffect(ui) {
         if (ui !is AreaUi.Loading) {
             withFrameNanos { }
-            runCatching { firstFocus.requestFocus() }
+            if (autoFocus) runCatching { firstFocus.requestFocus() }
         }
     }
 
     when (val s = ui) {
         AreaUi.Loading -> Text("Lade Entertainment-Bereiche …", color = MaterialTheme.colorScheme.onSurfaceVariant)
         is AreaUi.Failed -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(s.message, color = MaterialTheme.colorScheme.error, modifier = Modifier.width(640.dp))
+            Text(s.message, color = MaterialTheme.colorScheme.error, modifier = Modifier.widthIn(max = 640.dp))
             Button(onClick = { reload++ }, modifier = Modifier.focusRequester(firstFocus)) { Text("Erneut laden") }
         }
         is AreaUi.Loaded -> if (s.areas.isEmpty()) {
@@ -93,7 +96,7 @@ fun AreaStep(onSelectionChanged: (Boolean) -> Unit) {
                     "Auf der Bridge gibt es noch keinen Entertainment-Bereich. Lege in der Hue-App unter " +
                         "Einstellungen → Entertainment-Bereiche einen an und lade dann neu.",
                     color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.width(640.dp),
+                    modifier = Modifier.widthIn(max = 640.dp),
                 )
                 Button(onClick = { reload++ }, modifier = Modifier.focusRequester(firstFocus)) { Text("Erneut laden") }
             }

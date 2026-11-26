@@ -1,6 +1,7 @@
 package app.ambisync.ui.behavior
 
 import androidx.compose.foundation.background
+import app.ambisync.ui.LocalAutoFocus
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -51,9 +52,10 @@ fun BehaviorScreen() {
     var scenesError by remember { mutableStateOf<String?>(null) }
     val firstFocus = remember { FocusRequester() }
 
+    val autoFocus = LocalAutoFocus.current
     LaunchedEffect(Unit) {
         withFrameNanos { }
-        runCatching { firstFocus.requestFocus() }
+        if (autoFocus) runCatching { firstFocus.requestFocus() }
         withContext(Dispatchers.IO) {
             val bridge = HueStore(context).load()
             if (bridge == null) {
@@ -74,8 +76,7 @@ fun BehaviorScreen() {
     Column(
         Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .padding(horizontal = 58.dp, vertical = 40.dp),
+            .padding(start = 40.dp, end = 48.dp, top = 40.dp, bottom = 16.dp),
     ) {
         Text("Verhalten", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onBackground)
         Spacer(Modifier.height(8.dp))
@@ -86,7 +87,7 @@ fun BehaviorScreen() {
         )
         Spacer(Modifier.height(20.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-            LazyColumn(Modifier.width(360.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            LazyColumn(Modifier.width(240.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 items(Situation.entries) { situation ->
                     ListItem(
                         selected = situation == selected,
@@ -97,7 +98,7 @@ fun BehaviorScreen() {
                     )
                 }
             }
-            Column(Modifier.width(460.dp)) {
+            Column(Modifier.weight(1f)) {
                 Text(selected.explanation(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(12.dp))
                 val current = behavior.actionFor(selected)

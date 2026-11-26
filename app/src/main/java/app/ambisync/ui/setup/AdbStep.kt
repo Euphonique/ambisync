@@ -1,9 +1,10 @@
 package app.ambisync.ui.setup
 
 import androidx.compose.foundation.layout.Column
+import app.ambisync.ui.LocalAutoFocus
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,8 +59,9 @@ fun AdbStep(onConnected: () -> Unit) {
                 }
     }
 
+    val autoFocus = LocalAutoFocus.current
     LaunchedEffect(Unit) {
-        buttonFocus.requestFocus()
+        if (autoFocus) runCatching { buttonFocus.requestFocus() }
         // Already set up before (e.g. wizard re-run): verify silently. First run waits for the button.
         if (AdbSelfClient(context).hasKey()) connect()
     }
@@ -92,7 +94,7 @@ fun AdbStep(onConnected: () -> Unit) {
                 text,
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
-                modifier = Modifier.width(640.dp),
+                modifier = Modifier.widthIn(max = 640.dp),
             )
         }
     }

@@ -64,6 +64,20 @@
             </intent-filter>
         </service>
 
+        <!-- Remote control key to toggle the sync; enabled via ADB from the "Fernbedienung" screen. -->
+        <service
+            android:name=".remote.RemoteKeyService"
+            android:exported="false"
+            android:label="AmbiSync Fernbedienungstaste"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/remote_key_service" />
+        </service>
+
         <service
             android:name=".service.SyncService"
             android:exported="false"

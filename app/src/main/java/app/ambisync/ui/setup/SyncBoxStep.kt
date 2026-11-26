@@ -1,10 +1,11 @@
 package app.ambisync.ui.setup
 
 import android.os.Build
+import app.ambisync.ui.LocalAutoFocus
 import android.util.Base64
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -106,9 +107,10 @@ fun SyncBoxStep() {
             ui = BoxUi.Paired(paired, area)
         }
     }
-    LaunchedEffect(ui::class) { runCatching { actionFocus.requestFocus() } }
+    val autoFocus = LocalAutoFocus.current
+    LaunchedEffect(ui::class) { if (autoFocus) runCatching { actionFocus.requestFocus() } }
 
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.width(680.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.widthIn(max = 680.dp)) {
         when (val s = ui) {
             BoxUi.Searching -> StatusLine("Suche nach Hue Sync Box …")
             BoxUi.NotFound -> {

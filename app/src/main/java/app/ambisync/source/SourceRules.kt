@@ -6,24 +6,34 @@ import android.provider.Settings
 import app.ambisync.core.orchestrator.Source
 
 /**
- * Which sources should be synchronised. Defaults: everything on, except launchers, settings and
- * AmbiSync itself. Explicit user choices are stored per app and per input type.
+ * Which sources should be synchronised. Defaults: everything on (including the home screen),
+ * except system settings and AmbiSync itself. Explicit user choices are stored per app and per
+ * input type; all launchers share one "home screen" switch.
  */
 class SourceRules(private val context: Context) {
     private val prefs = context.getSharedPreferences("sources", Context.MODE_PRIVATE)
 
-    /** Apps that are off by default: home screens, system settings, AmbiSync. */
-    val defaultOff: Set<String> by lazy {
-        val pm = context.packageManager
+    /** Launchers (Google TV home, Projectivy, ...). Controlled by [homeEnabled]. */
+    val homePackages: Set<String> by lazy {
         val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        context.packageManager.queryIntentActivities(home, 0).map { it.activityInfo.packageName }.toSet() -
+            context.packageName
+    }
+
+    /** Apps that are off by default: system settings and AmbiSync. */
+    val defaultOff: Set<String> by lazy {
         val settings = Intent(Settings.ACTION_SETTINGS)
-        (pm.queryIntentActivities(home, 0) + pm.queryIntentActivities(settings, 0))
-            .map { it.activityInfo.packageName }
-            .toSet() + context.packageName
+        context.packageManager.queryIntentActivities(settings, 0).map { it.activityInfo.packageName }.toSet() +
+            context.packageName
     }
 
     fun isAppEnabled(packageName: String): Boolean =
-        prefs.getBoolean("app:$packageName", packageName !in defaultOff)
+        if (packageName in homePackages) homeEnabled
+        else prefs.getBoolean("app:$packageName", packageName !in defaultOff)
+
+    var homeEnabled: Boolean
+        get() = prefs.getBoolean("home", true)
+        set(value) = prefs.edit().putBoolean("home", value).apply()
 
     fun setAppEnabled(packageName: String, enabled: Boolean) =
         prefs.edit().putBoolean("app:$packageName", enabled).apply()

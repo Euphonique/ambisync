@@ -1,12 +1,13 @@
 package app.ambisync.ui.setup
 
 import android.os.Build
+import app.ambisync.ui.LocalAutoFocus
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -115,9 +116,10 @@ fun BridgeStep(onPairedChanged: (Boolean) -> Unit) {
     LaunchedEffect(Unit) {
         if (ui is BridgeUi.Paired) onPairedChanged(true) else search()
     }
-    LaunchedEffect(ui::class) { runCatching { actionFocus.requestFocus() } }
+    val autoFocus = LocalAutoFocus.current
+    LaunchedEffect(ui::class) { if (autoFocus) runCatching { actionFocus.requestFocus() } }
 
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.width(680.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.widthIn(max = 680.dp)) {
         when (val s = ui) {
             BridgeUi.Searching -> Status("Suche nach Hue Bridges im Netzwerk …")
 

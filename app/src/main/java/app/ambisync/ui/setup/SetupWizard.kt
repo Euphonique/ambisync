@@ -65,7 +65,7 @@ private enum class SetupStep(val title: String, val description: String, val opt
     ),
     Sources(
         "Quellen",
-        "Lege fest, welche Apps und Eingänge synchronisiert werden. Startbildschirm und Einstellungen sind aus.",
+        "Lege fest, welche Apps und Eingänge synchronisiert werden. Nur die Systemeinstellungen sind standardmäßig aus.",
     ),
     Done(
         "Fertig",

@@ -7,14 +7,14 @@ import app.ambisync.core.orchestrator.Situation
 fun Situation.title(): String = when (this) {
     Situation.Paused -> "Pause"
     Situation.Stopped -> "Wiedergabe beendet / Menü"
-    Situation.NotSynced -> "Andere App / Startbildschirm"
+    Situation.NotSynced -> "Nicht synchronisierte App"
     Situation.Standby -> "Fernseher aus"
 }
 
 fun Situation.explanation(): String = when (this) {
     Situation.Paused -> "Wenn ein Film oder Video pausiert wird."
     Situation.Stopped -> "Wenn die Wiedergabe endet und die App ihr Menü zeigt (z. B. Plex)."
-    Situation.NotSynced -> "Wenn eine App läuft, die nicht synchronisiert wird, oder der Sync per „Aus“ gestoppt ist."
+    Situation.NotSynced -> "Wenn eine App läuft, die unter „Quellen“ ausgeschaltet ist, oder der Sync per „Aus“ bzw. Fernbedienungstaste gestoppt ist."
     Situation.Standby -> "Wenn der Fernseher ausgeschaltet wird."
 }
 

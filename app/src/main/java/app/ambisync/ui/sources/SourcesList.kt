@@ -1,6 +1,7 @@
 package app.ambisync.ui.sources
 
 import android.content.Intent
+import app.ambisync.ui.LocalAutoFocus
 import android.graphics.drawable.Drawable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -43,7 +44,7 @@ fun SourcesList(modifier: Modifier = Modifier) {
         pm.queryIntentActivities(intent, 0)
             .map { it.activityInfo.applicationInfo }
             .distinctBy { it.packageName }
-            .filter { it.packageName != context.packageName }
+            .filter { it.packageName != context.packageName && it.packageName !in rules.homePackages }
             .map { info ->
                 val icon: Drawable? = runCatching { pm.getApplicationIcon(info) }.getOrNull()
                 AppEntry(info.packageName, pm.getApplicationLabel(info).toString(), icon?.toBitmap(64, 64)?.asImageBitmap())
@@ -53,9 +54,10 @@ fun SourcesList(modifier: Modifier = Modifier) {
     // Bump to recompose after a toggle (rules live in SharedPreferences).
     var version by remember { mutableStateOf(0) }
     val firstFocus = remember { FocusRequester() }
+    val autoFocus = LocalAutoFocus.current
     LaunchedEffect(Unit) {
         withFrameNanos { }
-        runCatching { firstFocus.requestFocus() }
+        if (autoFocus) runCatching { firstFocus.requestFocus() }
     }
 
     LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -78,6 +80,15 @@ fun SourcesList(modifier: Modifier = Modifier) {
                 onToggle = { rules.useSyncBox = !rules.useSyncBox; version++ },
             )
         }
+        item(key = "home") {
+            version.let { }
+            Toggle(
+                title = "Startbildschirm",
+                subtitle = "Launcher, z. B. Google TV oder Projectivy",
+                checked = rules.homeEnabled,
+                onToggle = { rules.homeEnabled = !rules.homeEnabled; version++ },
+            )
+        }
         item(key = "tuner") {
             version.let { }
             Toggle(
@@ -91,7 +102,7 @@ fun SourcesList(modifier: Modifier = Modifier) {
             version.let { }
             Toggle(
                 title = app.label,
-                subtitle = if (app.packageName in rules.defaultOff) "Startbildschirm / System – standardmäßig aus" else null,
+                subtitle = if (app.packageName in rules.defaultOff) "System – standardmäßig aus" else null,
                 checked = rules.isAppEnabled(app.packageName),
                 onToggle = { rules.setAppEnabled(app.packageName, !rules.isAppEnabled(app.packageName)); version++ },
                 icon = app.icon,

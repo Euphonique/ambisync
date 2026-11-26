@@ -1,0 +1,173 @@
+package app.ambisync.ui.main
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Button
+import androidx.tv.material3.ListItem
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import app.ambisync.sync.LightState
+import app.ambisync.sync.SyncController
+import app.ambisync.ui.LocalAutoFocus
+import app.ambisync.ui.behavior.BehaviorScreen
+import app.ambisync.ui.color.ColorScreen
+import app.ambisync.ui.devices.DevicesScreen
+import app.ambisync.ui.remote.RemoteScreen
+import app.ambisync.ui.sources.SourcesScreen
+import app.ambisync.ui.status.StatusScreen
+
+enum class Section(val title: String) {
+    Status("Status"),
+    Sources("Quellen"),
+    Behavior("Verhalten"),
+    Color("Farbe"),
+    Remote("Fernbedienung"),
+    Devices("Geräte"),
+    Setup("Einrichtung"),
+}
+
+/**
+ * Main layout, matching the setup wizard: menu rail on the left, a vertical divider, page content
+ * on the right. Moving through the rail switches the content; ▶ enters it, Back returns to the rail.
+ */
+@Composable
+fun MainScreen(section: Section, onSectionChanged: (Section) -> Unit, onRunSetup: () -> Unit) {
+    val railFocus = remember { Section.entries.associateWith { FocusRequester() } }
+    var railHasFocus by remember { mutableStateOf(true) }
+
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        runCatching { railFocus.getValue(section).requestFocus() }
+    }
+    // Back inside the content goes to the rail; Back in the rail leaves the app (default).
+    BackHandler(enabled = !railHasFocus) {
+        runCatching { railFocus.getValue(section).requestFocus() }
+    }
+
+    Row(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        Rail(
+            selected = section,
+            focusRequesters = railFocus,
+            onFocused = onSectionChanged,
+            onClick = { if (it == Section.Setup) onRunSetup() },
+            modifier = Modifier
+                .width(268.dp)
+                .fillMaxHeight()
+                .padding(start = 40.dp, end = 16.dp, top = 40.dp)
+                .onFocusChanged { railHasFocus = it.hasFocus },
+        )
+        Box(
+            Modifier
+                .padding(vertical = 40.dp)
+                .width(1.dp)
+                .fillMaxHeight()
+                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)),
+        )
+        Box(Modifier.weight(1f).fillMaxHeight()) {
+            CompositionLocalProvider(LocalAutoFocus provides false) {
+                when (section) {
+                    Section.Status -> StatusScreen()
+                    Section.Sources -> SourcesScreen()
+                    Section.Behavior -> BehaviorScreen()
+                    Section.Color -> ColorScreen()
+                    Section.Remote -> RemoteScreen()
+                    Section.Devices -> DevicesScreen()
+                    Section.Setup -> SetupPage(onRunSetup)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Rail(
+    selected: Section,
+    focusRequesters: Map<Section, FocusRequester>,
+    onFocused: (Section) -> Unit,
+    onClick: (Section) -> Unit,
+    modifier: Modifier,
+) {
+    val light by SyncController.state.collectAsState()
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text("AmbiSync", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onBackground)
+        Spacer(Modifier.height(4.dp))
+        Row {
+            val active = light is LightState.Streaming || light is LightState.SyncBox
+            Box(
+                Modifier
+                    .padding(top = 6.dp)
+                    .size(8.dp)
+                    .background(if (active) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant, CircleShape),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                if (light == LightState.Off) "Lichtsync aus" else if (active) "Synchronisiert" else "Bereit",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.height(20.dp))
+        Section.entries.forEach { s ->
+            val isSelected = s == selected
+            ListItem(
+                selected = isSelected,
+                onClick = { onClick(s) },
+                headlineContent = {
+                    Text(
+                        s.title,
+                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
+                    )
+                },
+                modifier = Modifier
+                    .focusRequester(focusRequesters.getValue(s))
+                    .onFocusChanged { if (it.isFocused) onFocused(s) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SetupPage(onRunSetup: () -> Unit) {
+    Column(Modifier.padding(start = 40.dp, end = 48.dp, top = 40.dp)) {
+        Text("Einrichtung", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onBackground)
+        Spacer(Modifier.height(16.dp))
+        Text(
+            "Der Assistent führt noch einmal durch Debugging-Freigabe, Bridge, Entertainment-Bereich, Sync Box und Quellen. " +
+                "Bestehende Kopplungen bleiben erhalten.",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = onRunSetup) { Text("Assistent starten") }
+    }
+}

@@ -1,0 +1,320 @@
+package app.ambisync.quick
+
+import android.accessibilityservice.AccessibilityService
+import android.graphics.PixelFormat
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.WindowManager
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import app.ambisync.core.color.ColorSettings
+import app.ambisync.core.orchestrator.Override
+import app.ambisync.core.orchestrator.Source
+import app.ambisync.data.ColorStore
+import app.ambisync.service.SyncService
+import app.ambisync.sync.LightState
+import app.ambisync.sync.SyncController
+import app.ambisync.ui.theme.AmbiSyncTheme
+import java.util.Locale
+import kotlin.math.roundToInt
+
+/**
+ * Quick settings that slide in from the right over any app (also during playback).
+ * Shown in an accessibility overlay window that never takes focus: the accessibility service
+ * forwards the remote keys to [onKey] while the panel is visible.
+ */
+class QuickPanel(private val service: AccessibilityService) {
+    private val windowManager = service.getSystemService(WindowManager::class.java)
+    private val handler = Handler(Looper.getMainLooper())
+    private val hideRunnable = Runnable { hide() }
+
+    private var view: ComposeView? = null
+    private var lifecycle: OverlayLifecycleOwner? = null
+    private val visible = mutableStateOf(false)
+    private val selected = mutableIntStateOf(0)
+    private val color = mutableStateOf(ColorSettings())
+
+    val isShowing: Boolean get() = view != null && visible.value
+
+    private val rows = listOf(
+        Row.Mode,
+        Row.Number("Helligkeit", 0.1f, 1f, 0.05f, { it.brightness }, { s, v -> s.copy(brightness = v) }, ::percent),
+        Row.Number("Farbintensität", 0.5f, 2f, 0.05f, { it.saturation }, { s, v -> s.copy(saturation = v) }, ::percent),
+        Row.Number("Reaktion", 0f, 600f, 20f, { it.smoothingMs }, { s, v -> s.copy(smoothingMs = v) }, { "${it.roundToInt()} ms" }),
+        Row.Number("Kontrast", 0.6f, 2.2f, 0.1f, { it.gamma }, { s, v -> s.copy(gamma = v) }, { String.format(Locale.GERMANY, "%.1f", it) }),
+    )
+
+    /**
+     * Composes the panel once invisibly and removes it again, so the first real opening does not
+     * pay for loading Compose (1–2 s on TV SoCs). No window stays attached afterwards: a permanent
+     * overlay layer could interfere with video (HDR / Dolby Vision) composition.
+     */
+    fun prewarm() {
+        handler.postDelayed({
+            if (view != null) return@postDelayed
+            runCatching { attach() }
+            handler.postDelayed({ if (!visible.value) detach() }, 1_500)
+        }, 3_000)
+    }
+
+    fun show() {
+        color.value = ColorStore(service).load()
+        selected.intValue = 0
+        if (view == null) attach()
+        visible.value = true
+        scheduleHide()
+    }
+
+    fun hide() {
+        visible.value = false
+        handler.removeCallbacks(hideRunnable)
+        // Remove the window after the slide-out animation.
+        handler.postDelayed({ if (!visible.value) detach() }, 300)
+    }
+
+    fun dispose() {
+        handler.removeCallbacksAndMessages(null)
+        detach()
+    }
+
+    /** Handles a key while the panel is open. Returns true if consumed. */
+    fun onKey(event: KeyEvent): Boolean {
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE, KeyEvent.KEYCODE_POWER -> return false
+            KeyEvent.KEYCODE_HOME -> {
+                hide()
+                return false
+            }
+        }
+        scheduleHide()
+        if (event.action != KeyEvent.ACTION_DOWN) return true
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP -> selected.intValue = (selected.intValue - 1).coerceAtLeast(0)
+            KeyEvent.KEYCODE_DPAD_DOWN -> selected.intValue = (selected.intValue + 1).coerceAtMost(rows.lastIndex)
+            KeyEvent.KEYCODE_DPAD_LEFT -> change(-1)
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> change(+1)
+            KeyEvent.KEYCODE_BACK -> hide()
+        }
+        return true
+    }
+
+    private fun change(dir: Int) {
+        when (val row = rows[selected.intValue]) {
+            Row.Mode -> {
+                val order = listOf(Override.Auto, Override.AlwaysOn, Override.Off)
+                if (SyncController.state.value == LightState.Off) {
+                    SyncController.setOverride(service, Override.Auto)
+                    SyncService.start(service)
+                } else {
+                    val i = order.indexOf(SyncController.override.value)
+                    SyncController.setOverride(service, order[(i + dir + order.size) % order.size])
+                }
+            }
+            is Row.Number -> {
+                val current = row.get(color.value)
+                val next = (current + dir * row.step).coerceIn(row.min, row.max)
+                val snapped = ((next - row.min) / row.step).roundToInt() * row.step + row.min
+                val updated = row.set(color.value, snapped)
+                color.value = updated
+                ColorStore(service).save(updated)
+                SyncController.settings = updated
+            }
+        }
+    }
+
+    private fun scheduleHide() {
+        handler.removeCallbacks(hideRunnable)
+        handler.postDelayed(hideRunnable, AUTO_HIDE_MS)
+    }
+
+    private fun attach() {
+        val owner = OverlayLifecycleOwner().also { it.resume() }
+        val compose = ComposeView(service).apply {
+            setViewTreeLifecycleOwner(owner)
+            setViewTreeSavedStateRegistryOwner(owner)
+            setContent { AmbiSyncTheme { Panel() } }
+        }
+        val density = service.resources.displayMetrics.density
+        val params = WindowManager.LayoutParams(
+            (PANEL_WIDTH_DP * density).toInt(),
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply { gravity = Gravity.END or Gravity.TOP }
+        windowManager.addView(compose, params)
+        view = compose
+        lifecycle = owner
+    }
+
+    private fun detach() {
+        view?.let { runCatching { windowManager.removeView(it) } }
+        lifecycle?.destroy()
+        view = null
+        lifecycle = null
+    }
+
+    @Composable
+    private fun Panel() {
+        val isVisible by visible
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
+            AnimatedVisibility(
+                visible = isVisible,
+                enter = slideInHorizontally { it } + fadeIn(),
+                exit = slideOutHorizontally { it } + fadeOut(),
+            ) {
+                PanelContent()
+            }
+        }
+    }
+
+    @Composable
+    private fun PanelContent() {
+        val state by SyncController.state.collectAsState()
+        val source by SyncController.source.collectAsState()
+        val override by SyncController.override.collectAsState()
+        val colors by SyncController.colors.collectAsState()
+        val settings by color
+        val sel by selected
+
+        Column(
+            Modifier
+                .fillMaxHeight()
+                .width(PANEL_WIDTH_DP.dp)
+                .clip(RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp))
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f))
+                .padding(horizontal = 28.dp, vertical = 36.dp),
+        ) {
+            Text("AmbiSync", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.height(6.dp))
+            Text(statusText(state, source), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (colors.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    colors.take(10).forEach { c ->
+                        Box(Modifier.size(22.dp).clip(RoundedCornerShape(6.dp)).background(Color(c.color.r, c.color.g, c.color.b)))
+                    }
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+            rows.forEachIndexed { i, row ->
+                val (title, value, fraction) = when (row) {
+                    Row.Mode -> Triple("Sync", modeText(state, override), null)
+                    is Row.Number -> {
+                        val v = row.get(settings)
+                        Triple(row.title, row.format(v), (v - row.min) / (row.max - row.min))
+                    }
+                }
+                RowView(title, value, fraction, i == sel)
+                Spacer(Modifier.height(8.dp))
+            }
+            Spacer(Modifier.weight(1f))
+            if (state is LightState.SyncBox) {
+                Text(
+                    "HDMI läuft über die Sync Box – Farbwerte gelten für AmbiSync.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+            Text("▲▼ wählen · ◀▶ ändern · Zurück schließt", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+
+    @Composable
+    private fun RowView(title: String, value: String, fraction: Float?, isSelected: Boolean) {
+        val bg = if (isSelected) MaterialTheme.colorScheme.onSurface else Color.Transparent
+        val fg = if (isSelected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(bg)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = fg, modifier = Modifier.weight(1f))
+                Text(if (isSelected) "◀ $value ▶" else value, style = MaterialTheme.typography.titleMedium, color = fg)
+            }
+            if (fraction != null) {
+                Spacer(Modifier.height(6.dp))
+                Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(fg.copy(alpha = 0.25f))) {
+                    Box(Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceIn(0f, 1f)).background(MaterialTheme.colorScheme.primary))
+                }
+            }
+        }
+    }
+
+    private sealed interface Row {
+        data object Mode : Row
+        class Number(
+            val title: String,
+            val min: Float,
+            val max: Float,
+            val step: Float,
+            val get: (ColorSettings) -> Float,
+            val set: (ColorSettings, Float) -> ColorSettings,
+            val format: (Float) -> String,
+        ) : Row
+    }
+
+    private fun statusText(state: LightState, source: Source?): String = when (state) {
+        LightState.Off -> "Lichtsync ist aus"
+        LightState.NotConfigured -> "Nicht eingerichtet"
+        is LightState.Idle -> "Pausiert"
+        LightState.Starting -> "Startet …"
+        is LightState.Streaming -> if (state.frozen) "Licht gehalten" else "Synchronisiert · ${state.areaName}"
+        is LightState.SyncBox -> "Sync Box synchronisiert (HDMI)"
+        is LightState.Error -> "Fehler: ${state.message}"
+    } + if (source is Source.Hdmi) " · HDMI" else ""
+
+    private fun modeText(state: LightState, override: Override): String =
+        if (state == LightState.Off) "Aus (starten mit ▶)" else when (override) {
+            Override.Auto -> "Automatisch"
+            Override.AlwaysOn -> "Immer an"
+            Override.Off -> "Aus"
+        }
+
+    private companion object {
+        const val PANEL_WIDTH_DP = 400
+        const val AUTO_HIDE_MS = 10_000L
+
+        fun percent(v: Float) = "${(v * 100).roundToInt()} %"
+    }
+}

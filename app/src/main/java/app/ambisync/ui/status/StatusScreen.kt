@@ -1,6 +1,7 @@
 package app.ambisync.ui.status
 
 import android.graphics.Bitmap
+import app.ambisync.ui.LocalAutoFocus
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,6 +22,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,17 +68,20 @@ fun StatusScreen() {
     val playback by SyncController.playback.collectAsState()
     val primaryFocus = remember { FocusRequester() }
     // Re-focus when the button set changes (start button <-> override buttons).
+    val autoFocus = LocalAutoFocus.current
+    // Start/stop swaps the buttons; keep the focus on the new primary button instead of losing it.
+    var refocus by remember { mutableStateOf(false) }
     LaunchedEffect(light == LightState.Off) {
         withFrameNanos { }
-        runCatching { primaryFocus.requestFocus() }
+        if (autoFocus || refocus) runCatching { primaryFocus.requestFocus() }
+        refocus = false
     }
 
     Row(
         Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .padding(horizontal = 58.dp, vertical = 40.dp),
-        horizontalArrangement = Arrangement.spacedBy(40.dp),
+            .padding(start = 40.dp, end = 48.dp, top = 40.dp, bottom = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(28.dp),
     ) {
         Column(Modifier.weight(1f)) {
             Text("Status", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onBackground)
@@ -102,7 +108,7 @@ fun StatusScreen() {
             }
             Spacer(Modifier.height(20.dp))
             if (light == LightState.Off) {
-                Button(onClick = { SyncService.start(context) }, modifier = Modifier.focusRequester(primaryFocus)) {
+                Button(onClick = { refocus = true; SyncService.start(context) }, modifier = Modifier.focusRequester(primaryFocus)) {
                     Text("Lichtsync starten")
                 }
             } else {
@@ -110,14 +116,14 @@ fun StatusScreen() {
                     listOf(Override.Auto to "Automatisch", Override.AlwaysOn to "Immer an", Override.Off to "Aus").forEachIndexed { i, (value, label) ->
                         val mod = if (i == 0) Modifier.focusRequester(primaryFocus) else Modifier
                         if (override == value) {
-                            Button(onClick = { SyncController.setOverride(value) }, modifier = mod) { Text(label) }
+                            Button(onClick = { SyncController.setOverride(context, value) }, modifier = mod) { Text(label) }
                         } else {
-                            OutlinedButton(onClick = { SyncController.setOverride(value) }, modifier = mod) { Text(label) }
+                            OutlinedButton(onClick = { SyncController.setOverride(context, value) }, modifier = mod) { Text(label) }
                         }
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                OutlinedButton(onClick = { SyncService.stop(context) }) { Text("Lichtsync beenden") }
+                OutlinedButton(onClick = { refocus = true; SyncService.stop(context) }) { Text("Lichtsync beenden") }
             }
             Spacer(Modifier.height(24.dp))
             Text("Protokoll", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground)
@@ -129,7 +135,7 @@ fun StatusScreen() {
             }
         }
 
-        Column(Modifier.width(480.dp)) {
+        Column(Modifier.width(240.dp)) {
             Text("Vorschau", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground)
             Spacer(Modifier.height(8.dp))
             Box(
