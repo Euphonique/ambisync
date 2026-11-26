@@ -21,6 +21,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,7 +41,9 @@ import app.ambisync.capture.CaptureState
 import app.ambisync.core.capture.Frame
 import app.ambisync.service.SyncService
 import app.ambisync.sync.LightState
-import app.ambisync.sync.SyncPipeline
+import app.ambisync.sync.SyncController
+import app.ambisync.core.orchestrator.Override
+import app.ambisync.core.orchestrator.Source
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.Color
 import java.nio.ByteBuffer
@@ -52,10 +55,16 @@ fun StatusScreen() {
     val state by CaptureEngine.state.collectAsState()
     val preview by CaptureEngine.preview.collectAsState()
     val log by CaptureEngine.log.collectAsState()
-    val light by SyncPipeline.state.collectAsState()
-    val colors by SyncPipeline.colors.collectAsState()
+    val light by SyncController.state.collectAsState()
+    val colors by SyncController.colors.collectAsState()
+    val source by SyncController.source.collectAsState()
+    val override by SyncController.override.collectAsState()
     val primaryFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { primaryFocus.requestFocus() }
+    // Re-focus when the button set changes (start button <-> override buttons).
+    LaunchedEffect(light == LightState.Off) {
+        withFrameNanos { }
+        runCatching { primaryFocus.requestFocus() }
+    }
 
     Row(
         Modifier
@@ -68,37 +77,48 @@ fun StatusScreen() {
             Text("Status", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onBackground)
             Spacer(Modifier.height(16.dp))
             Text(
-                describe(state),
-                style = MaterialTheme.typography.titleMedium,
-                color = if (state is CaptureState.Error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-            )
-            hint(state)?.let {
-                Spacer(Modifier.height(8.dp))
-                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(
                 describe(light),
                 style = MaterialTheme.typography.titleMedium,
-                color = if (light is LightState.Error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
+                color = if (light is LightState.Error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
             )
-            Spacer(Modifier.height(24.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                if (state == CaptureState.Idle) {
-                    Button(onClick = { SyncService.start(context) }, modifier = Modifier.focusRequester(primaryFocus)) {
-                        Text("Aufnahme starten")
-                    }
-                } else {
-                    OutlinedButton(onClick = { SyncService.stop(context) }, modifier = Modifier.focusRequester(primaryFocus)) {
-                        Text("Aufnahme stoppen")
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Quelle: " + describe(source, context),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                "Aufnahme: " + describe(state),
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (state is CaptureState.Error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            hint(state)?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.height(20.dp))
+            if (light == LightState.Off) {
+                Button(onClick = { SyncService.start(context) }, modifier = Modifier.focusRequester(primaryFocus)) {
+                    Text("Lichtsync starten")
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    listOf(Override.Auto to "Automatisch", Override.AlwaysOn to "Immer an", Override.Off to "Aus").forEachIndexed { i, (value, label) ->
+                        val mod = if (i == 0) Modifier.focusRequester(primaryFocus) else Modifier
+                        if (override == value) {
+                            Button(onClick = { SyncController.setOverride(value) }, modifier = mod) { Text(label) }
+                        } else {
+                            OutlinedButton(onClick = { SyncController.setOverride(value) }, modifier = mod) { Text(label) }
+                        }
                     }
                 }
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(onClick = { SyncService.stop(context) }) { Text("Lichtsync beenden") }
             }
             Spacer(Modifier.height(24.dp))
             Text("Protokoll", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground)
             Spacer(Modifier.height(8.dp))
             Column {
-                log.takeLast(10).forEach {
+                log.takeLast(6).forEach {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
             }
@@ -156,7 +176,7 @@ private fun Frame.toBitmap(): Bitmap =
     }
 
 private fun describe(state: CaptureState): String = when (state) {
-    CaptureState.Idle -> "Aufnahme aus"
+    CaptureState.Idle -> "aus"
     CaptureState.Connecting -> "Verbinde mit ADB …"
     CaptureState.StartingHelper -> "Starte Bildaufnahme …"
     is CaptureState.Running -> if (state.fps < 0.5f) {
@@ -168,11 +188,24 @@ private fun describe(state: CaptureState): String = when (state) {
 }
 
 private fun describe(state: LightState): String = when (state) {
-    LightState.Off -> "Lampen aus"
-    LightState.NotConfigured -> "Lampen: Bridge oder Bereich nicht eingerichtet"
+    LightState.Off -> "Lichtsync ist aus"
+    LightState.NotConfigured -> "Bridge oder Bereich nicht eingerichtet"
+    LightState.Idle -> "Pausiert – Quelle wird nicht synchronisiert"
     LightState.Starting -> "Verbinde mit Hue Bridge …"
-    is LightState.Streaming -> "Lampen: synchronisiert · ${state.areaName} · ${state.channels} Kanäle"
-    is LightState.Error -> "Lampen: ${state.message}"
+    is LightState.Streaming -> "AmbiSync synchronisiert · ${state.areaName} · ${state.channels} Kanäle"
+    is LightState.SyncBox -> "Sync Box synchronisiert (HDMI)"
+    is LightState.Error -> "Fehler: ${state.message}"
+}
+
+private fun describe(source: Source?, context: android.content.Context): String = when (source) {
+    null -> "–"
+    Source.Standby -> "Bildschirm aus"
+    is Source.Hdmi -> "HDMI (" + source.inputId.substringAfterLast('/') + ")"
+    is Source.TvTuner -> "TV-Programm"
+    is Source.App -> runCatching {
+        val pm = context.packageManager
+        pm.getApplicationLabel(pm.getApplicationInfo(source.packageName, 0)).toString()
+    }.getOrDefault(source.packageName)
 }
 
 private fun hint(state: CaptureState): String? = when (state) {

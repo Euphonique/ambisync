@@ -1,0 +1,121 @@
+package app.ambisync.ui.sources
+
+import android.content.Intent
+import android.graphics.drawable.Drawable
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.drawable.toBitmap
+import androidx.tv.material3.ListItem
+import androidx.tv.material3.Switch
+import androidx.tv.material3.Text
+import app.ambisync.source.SourceRules
+import app.ambisync.syncbox.SyncBoxStore
+
+private class AppEntry(val packageName: String, val label: String, val icon: ImageBitmap?)
+
+/** Toggle list: HDMI, TV broadcast and every launchable TV app. */
+@Composable
+fun SourcesList(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val rules = remember { SourceRules(context) }
+    val hasSyncBox = remember { SyncBoxStore(context).load() != null }
+    val apps = remember {
+        val pm = context.packageManager
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
+        pm.queryIntentActivities(intent, 0)
+            .map { it.activityInfo.applicationInfo }
+            .distinctBy { it.packageName }
+            .filter { it.packageName != context.packageName }
+            .map { info ->
+                val icon: Drawable? = runCatching { pm.getApplicationIcon(info) }.getOrNull()
+                AppEntry(info.packageName, pm.getApplicationLabel(info).toString(), icon?.toBitmap(64, 64)?.asImageBitmap())
+            }
+            .sortedBy { it.label.lowercase() }
+    }
+    // Bump to recompose after a toggle (rules live in SharedPreferences).
+    var version by remember { mutableStateOf(0) }
+    val firstFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        runCatching { firstFocus.requestFocus() }
+    }
+
+    LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item(key = "hdmi") {
+            version.let { }
+            Toggle(
+                title = "HDMI-Eingänge",
+                subtitle = if (hasSyncBox && rules.useSyncBox) "über die Sync Box" else "AmbiSync nimmt das Bild selbst auf",
+                checked = rules.hdmiEnabled,
+                onToggle = { rules.hdmiEnabled = !rules.hdmiEnabled; version++ },
+                modifier = Modifier.focusRequester(firstFocus),
+            )
+        }
+        if (hasSyncBox) item(key = "syncbox") {
+            version.let { }
+            Toggle(
+                title = "Sync Box für HDMI nutzen",
+                subtitle = "Aus: AmbiSync synct auch HDMI selbst",
+                checked = rules.useSyncBox,
+                onToggle = { rules.useSyncBox = !rules.useSyncBox; version++ },
+            )
+        }
+        item(key = "tuner") {
+            version.let { }
+            Toggle(
+                title = "TV-Programm",
+                subtitle = "Antenne, Kabel, Satellit",
+                checked = rules.tunerEnabled,
+                onToggle = { rules.tunerEnabled = !rules.tunerEnabled; version++ },
+            )
+        }
+        items(apps, key = { it.packageName }) { app ->
+            version.let { }
+            Toggle(
+                title = app.label,
+                subtitle = if (app.packageName in rules.defaultOff) "Startbildschirm / System – standardmäßig aus" else null,
+                checked = rules.isAppEnabled(app.packageName),
+                onToggle = { rules.setAppEnabled(app.packageName, !rules.isAppEnabled(app.packageName)); version++ },
+                icon = app.icon,
+            )
+        }
+    }
+}
+
+@Composable
+private fun Toggle(
+    title: String,
+    subtitle: String?,
+    checked: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageBitmap? = null,
+) {
+    ListItem(
+        selected = false,
+        onClick = onToggle,
+        headlineContent = { Text(title) },
+        supportingContent = subtitle?.let { { Text(it) } },
+        leadingContent = icon?.let { { Image(it, contentDescription = null, modifier = Modifier.size(32.dp)) } },
+        trailingContent = { Switch(checked = checked, onCheckedChange = null) },
+        modifier = modifier,
+    )
+}

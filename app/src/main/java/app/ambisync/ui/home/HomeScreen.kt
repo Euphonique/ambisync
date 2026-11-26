@@ -32,7 +32,7 @@ private enum class Entry(val title: String, val subtitle: String) {
 
 /** Home screen with one card per settings area. Areas without a screen yet are inert. */
 @Composable
-fun HomeScreen(onRunSetup: () -> Unit, onOpenStatus: () -> Unit) {
+fun HomeScreen(onRunSetup: () -> Unit, onOpenStatus: () -> Unit, onOpenSources: () -> Unit) {
     val firstCard = remember { FocusRequester() }
     LaunchedEffect(Unit) { firstCard.requestFocus() }
 
@@ -58,6 +58,7 @@ fun HomeScreen(onRunSetup: () -> Unit, onOpenStatus: () -> Unit) {
                     onClick = {
                         when (entry) {
                             Entry.Status -> onOpenStatus()
+                            Entry.Sources -> onOpenSources()
                             Entry.Setup -> onRunSetup()
                             else -> Unit
                         }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -97,7 +98,12 @@ fun AreaStep(onSelectionChanged: (Boolean) -> Unit) {
                 Button(onClick = { reload++ }, modifier = Modifier.focusRequester(firstFocus)) { Text("Erneut laden") }
             }
         } else {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            // Focus the current selection (or the first card), never silently another area.
+            val focusIndex = s.areas.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
+            LazyRow(
+                state = rememberLazyListState(initialFirstVisibleItemIndex = focusIndex),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
                 itemsIndexed(s.areas) { i, area ->
                     AreaCard(
                         area = area,
@@ -108,7 +114,7 @@ fun AreaStep(onSelectionChanged: (Boolean) -> Unit) {
                             store.areaName = area.name
                             onSelectionChanged(true)
                         },
-                        modifier = if (i == 0) Modifier.focusRequester(firstFocus) else Modifier,
+                        modifier = if (i == focusIndex) Modifier.focusRequester(firstFocus) else Modifier,
                     )
                 }
             }

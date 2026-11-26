@@ -30,6 +30,7 @@ import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
+import app.ambisync.ui.sources.SourcesList
 
 /**
  * Steps of the first-run setup. Content is placeholder text for now; each step gets its
@@ -58,12 +59,13 @@ private enum class SetupStep(val title: String, val description: String, val opt
     ),
     SyncBox(
         "Hue Sync Box (optional)",
-        "Hast du eine Sync Box, übernimmt sie HDMI-Quellen. Ohne Sync Box synct AmbiSync HDMI selbst.",
+        "Hast du eine Hue Sync Box, übernimmt sie HDMI-Quellen. AmbiSync schaltet automatisch zwischen " +
+            "Box und eigener Aufnahme um. Ohne Sync Box synct AmbiSync HDMI selbst.",
         optional = true,
     ),
     Sources(
         "Quellen",
-        "Lege fest, welche Apps und Eingänge synchronisiert werden.",
+        "Lege fest, welche Apps und Eingänge synchronisiert werden. Startbildschirm und Einstellungen sind aus.",
     ),
     Done(
         "Fertig",
@@ -159,6 +161,14 @@ private fun StepContent(
         if (step == SetupStep.Area) {
             Spacer(Modifier.height(32.dp))
             AreaStep(onSelectionChanged = { canProceed = it })
+        }
+        if (step == SetupStep.SyncBox) {
+            Spacer(Modifier.height(32.dp))
+            SyncBoxStep()
+        }
+        if (step == SetupStep.Sources) {
+            Spacer(Modifier.height(24.dp))
+            SourcesList(Modifier.height(230.dp).width(640.dp))
         }
         Spacer(Modifier.height(40.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {

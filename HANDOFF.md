@@ -185,8 +185,11 @@ Standard-APIs, Erkennung zur Laufzeit und Einstellungen abfangen (siehe 5.6).
 | 2 | **erledigt**: App verbindet sich per ADB mit `127.0.0.1:5555` (eigener Schlüssel, einmalige Freigabe), lädt den Helper aus ihren Assets hoch, startet ihn und empfängt Frames über `localabstract` durch den ADB-Tunnel. Läuft im Foreground Service auch im Hintergrund (HDMI im Vordergrund: 30 fps). |
 | 3 | **technisch fertig, visuelle Abnahme offen**: Bridge-Suche (mDNS, Fallback discovery.meethue.com) und Kopplung im Assistenten; Schlüssel verschlüsselt (Android Keystore), Bridge-Zertifikat gepinnt. Bereichswahl mit Positionsskizze (CLIP v2). ColorEngine in `core` (Letterbox-Erkennung, Zonen je Kanal mit Normierung pro Bereich, Mittelwert in linearem Licht, Sättigung/Helligkeit/Gamma, Glättung im Sende-Takt) mit Unit-Tests. HueStreamer: DTLS 1.2 PSK (BouncyCastle) auf UDP 2100, HueStream v2, 50 Hz. Getestet: Stream zu „TV-Bereich“ (Gradient-Strip, 7 Kanäle, Positionen ±0,4) läuft stabil, auch mit Plex im Vordergrund. |
 
-Bekannte Lücke bis Phase 4: Der Sync läuft immer, solange der Service läuft. Es gibt noch keine Abstimmung mit der Sync Box
-(beide würden denselben Bereich beanspruchen) und noch kein Umschalten nach Quelle.
+| 4 | **erledigt**: Zustandsmaschine in `core` (`Orchestrator`, 2 s Entprellung, Override, Tests). Quellenerkennung herstellerunabhängig: Vordergrund-App per `UsageStatsManager` (Berechtigung per ADB `appops`), TV-App = Paket, das Passthrough-Eingänge öffnet, HDMI/Tuner über aktive Session in `dumpsys tv_input` + `TvInputInfo.TYPE_HDMI`, Standby über `PowerManager.isInteractive`. Sync-Box-Client (Suche `_huesync._tcp`, Kopplung, `syncActive`), Übergabe: Box aus → warten bis Bereich frei → eigener Stream; Box wird bei eigener Aufnahme alle 5 s geprüft. Ohne erreichbare Box übernimmt AmbiSync HDMI selbst. UI: Sync-Box- und Quellen-Schritt im Assistenten, Quellen-Seite, Status mit Quelle und Override (Automatisch / Immer an / Aus). Getestet am A80K: HDMI → Sync Box, Plex → AmbiSync, zurück zu HDMI → Sync Box, beide auf „TV-Bereich“, ohne Konflikt. |
+
+Geräte: Sync Box HSB1 (Firmware 3.6.0, API-Level 15) unter 192.168.10.30, nutzt ebenfalls „TV-Bereich“.
+Hinweis Sync-Box-API: `appSecret` bei der Registrierung muss genau 32 Byte (Base64) sein, sonst Code 15 „Invalid Value“;
+Code 16 „Invalid State“ heißt „Taste noch nicht gedrückt“.
 
 Assistent: Schritte „Debugging freigeben“ und „Hue Bridge koppeln“ funktionieren, inklusive Statusanzeigen
 (sucht / gefunden / Link-Taste drücken mit Countdown / verbunden). Statusseite mit Live-Vorschau der Aufnahme.

@@ -12,9 +12,10 @@ import app.ambisync.data.AppPrefs
 import app.ambisync.ui.home.HomeScreen
 import app.ambisync.ui.setup.SetupWizard
 import app.ambisync.ui.status.StatusScreen
+import app.ambisync.ui.sources.SourcesScreen
 import app.ambisync.ui.theme.AmbiSyncTheme
 
-private enum class Screen { Setup, Home, Status }
+private enum class Screen { Setup, Home, Status, Sources }
 
 /** Root composable. Navigation is a simple state switch until more screens exist. */
 @Composable
@@ -23,7 +24,7 @@ fun AmbiSyncApp() {
     val prefs = remember { AppPrefs(context) }
     var screen by rememberSaveable { mutableStateOf(if (prefs.setupDone) Screen.Home else Screen.Setup) }
 
-    BackHandler(enabled = screen == Screen.Status || (screen == Screen.Setup && prefs.setupDone)) {
+    BackHandler(enabled = screen != Screen.Home && (screen != Screen.Setup || prefs.setupDone)) {
         screen = Screen.Home
     }
 
@@ -36,8 +37,10 @@ fun AmbiSyncApp() {
             Screen.Home -> HomeScreen(
                 onRunSetup = { screen = Screen.Setup },
                 onOpenStatus = { screen = Screen.Status },
+                onOpenSources = { screen = Screen.Sources },
             )
             Screen.Status -> StatusScreen()
+            Screen.Sources -> SourcesScreen()
         }
     }
 }
