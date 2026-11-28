@@ -79,6 +79,17 @@ object SyncController {
     /** Colour profile currently in use (selected automatically, see [ColorProfile.select]). */
     val profile: StateFlow<ColorProfile> = _profile.asStateFlow()
 
+    private val _profileOverride = MutableStateFlow<ColorProfile?>(null)
+    /** Manually chosen profile (quick menu); null = automatic selection. */
+    val profileOverride: StateFlow<ColorProfile?> = _profileOverride.asStateFlow()
+
+    /** Sets and persists the manual profile choice; takes effect on the next controller tick. */
+    fun setProfileOverride(context: Context, profile: ColorProfile?) {
+        context.getSharedPreferences("sync", Context.MODE_PRIVATE).edit()
+            .putString("profile_override", profile?.name).apply()
+        _profileOverride.value = profile
+    }
+
     private val _hdr = MutableStateFlow(HdrMode.Sdr)
     val hdr: StateFlow<HdrMode> = _hdr.asStateFlow()
 
@@ -101,8 +112,13 @@ object SyncController {
     /** Settings before night mode / calibration are applied. */
     @Volatile private var baseSettings = ColorSettings()
 
+    /** Incremented whenever [settings] change, so a held (frozen) picture can be recoloured live. */
+    @Volatile var settingsVersion = 0
+        private set
+
     private fun applyEffective() {
         val base = baseSettings
+        settingsVersion++
         settings = when {
             _calibrating.value -> CALIBRATION_SETTINGS
             _night.value -> base.copy(brightness = base.brightness * nightDim)
@@ -142,6 +158,8 @@ object SyncController {
     @Synchronized
     fun start(context: Context) {
         if (runner != null) return
+        _profileOverride.value = context.getSharedPreferences("sync", Context.MODE_PRIVATE)
+            .getString("profile_override", null)?.let { runCatching { ColorProfile.valueOf(it) }.getOrNull() }
         baseSettings = ColorStore(context).load(_profile.value)
         applyEffective()
         _override.value = runCatching {
@@ -194,6 +212,12 @@ object SyncController {
 
         /** Last action applied while idle; decides whether the stored snapshot is still the "before" state. */
         private var lastIdleAction: LightAction? = null
+
+        /** AmbiSync's own UI is in front and the lights hold the last picture. */
+        private var holdingForOwnApp = false
+
+        /** The current target was decided while calibrating (the held picture would be a test colour). */
+        private var targetFromCalibration = false
 
         fun start() {
             worker = thread(name = "ambisync-controller") { loop() }
@@ -262,13 +286,30 @@ object SyncController {
                 playback = if (_calibrating.value) Playback.Unknown else playback,
                 behavior = behaviorStore.load(),
             )
-            orchestrator.update(inputs, now)?.let { newTarget ->
-                Log.i(TAG, "Target $target -> $newTarget (source $source, playback $playback)")
-                val previous = target
-                target = newTarget
-                ownBackoffMs = 2_000L
-                ownRetryAt = 0L
-                apply(previous, newTarget)
+            // AmbiSync's own UI in front: don't switch anything, just hold what was running, so
+            // opening the settings during a film does not make the lights jump. (Calibration is
+            // excluded: it forces the sync on; after it the normal rules apply again.)
+            val ownApp = source is Source.App && source.packageName == context.packageName && !_calibrating.value
+            if (ownApp && !targetFromCalibration) {
+                val t = target
+                if (t is Target.Own && !holdingForOwnApp) {
+                    holdingForOwnApp = true
+                    own?.let { it.frozen = true; publishStreaming(it) }
+                }
+            } else {
+                if (holdingForOwnApp) {
+                    holdingForOwnApp = false
+                    own?.let { it.frozen = (target as? Target.Own)?.frozen ?: false; publishStreaming(it) }
+                }
+                orchestrator.update(inputs, now)?.let { newTarget ->
+                    Log.i(TAG, "Target $target -> $newTarget (source $source, playback $playback)")
+                    val previous = target
+                    target = newTarget
+                    targetFromCalibration = _calibrating.value
+                    ownBackoffMs = 2_000L
+                    ownRetryAt = 0L
+                    apply(previous, newTarget)
+                }
             }
 
             updateProfile(detector, source, now)
@@ -280,10 +321,10 @@ object SyncController {
 
             // Keep the chosen state healthy.
             val t = target
-            // Area changed in the settings: restart streaming on the new area.
-            own?.let { session -> if (hueStore.areaId != session.area.id) stopOwn() }
+            // Area changed (settings or quick menu) while syncing: hand the lights over cleanly.
+            own?.let { session -> if (hueStore.areaId != session.area.id) switchArea(session.area.id, session.area.lightIds) }
             if (t is Target.Own) {
-                if (own?.isRunning != true && now >= ownRetryAt) startOwnSafely(t.frozen)
+                if (own?.isRunning != true && now >= ownRetryAt) startOwnSafely(t.frozen || holdingForOwnApp)
                 // A Sync Box may start syncing by itself when its HDMI input becomes active.
                 if (syncBox != null && now - lastSyncBoxCheck > 5_000) {
                     lastSyncBoxCheck = now
@@ -297,6 +338,8 @@ object SyncController {
          * 3 s while AmbiSync drives the lights), otherwise the profile assigned to the app.
          */
         private fun updateProfile(detector: SourceDetector, source: Source, now: Long) {
+            // AmbiSync's own UI in front: keep the profile of the source the lights are holding.
+            if (source is Source.App && source.packageName == context.packageName && !_calibrating.value) return
             if (target is Target.Own) {
                 if (now - lastHdrCheck > 3_000) {
                     lastHdrCheck = now
@@ -312,7 +355,7 @@ object SyncController {
             }
             val assigned = if (source is Source.App) colorStore.appProfile(source.packageName) else ColorProfile.Standard
             val game = source is Source.Hdmi && source.isGame
-            val profile = ColorProfile.select(_hdr.value, assigned, game)
+            val profile = _profileOverride.value ?: ColorProfile.select(_hdr.value, assigned, game)
             val nightNow = nightStore.isActiveNow()
             nightDim = nightStore.dim
             if (profile != _profile.value || nightNow != _night.value) {
@@ -374,10 +417,62 @@ object SyncController {
                 .onFailure { Log.w(TAG, "Snapshot failed", it) }
         }
 
+        /**
+         * The user switched the area while AmbiSync was streaming. The snapshot is kept per light and
+         * always means "state before AmbiSync first touched this light":
+         * - lights only in the old area get that state back now,
+         * - lights in both areas keep their original entry (never re-read: right after streaming
+         *   the bridge reports a transient state, e.g. "on, warm white" for a light that was off),
+         * - lights new to the session are read once, then streaming starts on the new area.
+         */
+        private fun switchArea(oldAreaId: String, oldLightIds: List<String>) {
+            stopOwn()
+            val bridge = hueStore.load() ?: return
+            val newArea = loadArea(bridge) ?: return
+            val snapshot = hueStore.snapshot ?: org.json.JSONObject()
+            val newIds = newArea.lightIds.toSet()
+
+            val leaving = org.json.JSONObject()
+            oldLightIds.filter { it !in newIds && snapshot.has(it) }.forEach { id ->
+                leaving.put(id, snapshot.getJSONObject(id))
+                snapshot.remove(id)
+            }
+            if (leaving.length() > 0) {
+                waitUntilReleased(bridge, oldAreaId)
+                runCatching { HueLights(bridge).restore(leaving) }
+                    .onFailure { Log.w(TAG, "Restoring lights of the previous area failed", it) }
+            }
+
+            val unknown = newArea.lightIds.filter { !snapshot.has(it) && it !in oldLightIds }
+            if (unknown.isNotEmpty()) {
+                runCatching {
+                    val fresh = HueLights(bridge).snapshot(unknown)
+                    fresh.keys().forEach { id -> snapshot.put(id, fresh.getJSONObject(id)) }
+                }.onFailure { Log.w(TAG, "Snapshot of the new area failed", it) }
+            }
+            hueStore.snapshot = snapshot
+            lastIdleAction = null
+            Log.i(TAG, "Area switched to ${newArea.name}: restored ${leaving.length()}, kept ${snapshot.length() - unknown.size}, new ${unknown.size}")
+        }
+
+        /**
+         * Waits until the bridge reports the area as no longer streaming (max. ~3 s). Commands sent
+         * earlier can be overwritten by the bridge while it hands the lights back.
+         */
+        private fun waitUntilReleased(bridge: PairedBridge, areaId: String?) {
+            Thread.sleep(300)
+            if (areaId == null) return
+            repeat(9) {
+                val area = runCatching { bridge.client().entertainmentAreas(bridge.appKey).firstOrNull { it.id == areaId } }.getOrNull()
+                if (area == null || area.status != "active") return
+                Thread.sleep(300)
+            }
+        }
+
         private fun performIdleAction(action: LightAction) {
             val bridge = hueStore.load() ?: return
-            // Give the bridge a moment to release the lights after streaming stopped.
-            Thread.sleep(300)
+            // Give the bridge time to release the lights after streaming stopped.
+            waitUntilReleased(bridge, hueStore.areaId)
             runCatching {
                 val lights = HueLights(bridge)
                 when (action) {
@@ -459,6 +554,10 @@ object SyncController {
         /** Since when the last frames were completely black (0 = not black). */
         @Volatile private var blackSince = 0L
 
+        /** Copy of the last processed frame, re-evaluated while frozen when the settings change. */
+        private var held: app.ambisync.core.capture.Frame? = null
+        private var heldVersion = -1
+
         fun blackForMs(): Long = blackSince.let { if (it == 0L) 0L else System.currentTimeMillis() - it }
 
         private fun trackBlack(frame: app.ambisync.core.capture.Frame) {
@@ -482,6 +581,17 @@ object SyncController {
             val smoother = ColorSmoother(settings.smoothingMs)
             gains = app.ambisync.data.CalibrationStore(context).load(area.id)
             val s = HueStreamer(bridge, area.id, smoother, gains = { gains }) { colors ->
+                // While holding a picture, apply changed settings (quick menu, colour page) to it live.
+                if (frozen && heldVersion != settingsVersion) {
+                    synchronized(engine) {
+                        held?.let { frame ->
+                            engine.settings = settings
+                            smoother.timeConstantMs = settings.smoothingMs
+                            smoother.setTargets(engine.process(frame))
+                        }
+                        heldVersion = settingsVersion
+                    }
+                }
                 val now = System.nanoTime()
                 if (now - lastUiUpdate > 100_000_000L) {
                     lastUiUpdate = now
@@ -493,11 +603,18 @@ object SyncController {
             val l = CaptureEngine.FrameListener { frame ->
                 trackBlack(frame)
                 if (frozen) return@FrameListener
-                engine.settings = settings
-                smoother.timeConstantMs = settings.smoothingMs
-                smoother.setTargets(engine.process(frame))
-                // Hard scene cut: jump instead of fading through unrelated colours.
-                if (engine.lastFrameWasCut) smoother.snap()
+                synchronized(engine) {
+                    engine.settings = settings
+                    smoother.timeConstantMs = settings.smoothingMs
+                    smoother.setTargets(engine.process(frame))
+                    // Hard scene cut: jump instead of fading through unrelated colours.
+                    if (engine.lastFrameWasCut) smoother.snap()
+                    // Keep a copy (buffer reused) for recolouring while frozen.
+                    val copy = held?.takeIf { it.pixels.size == frame.pixels.size }?.pixels ?: ByteArray(frame.pixels.size)
+                    System.arraycopy(frame.pixels, 0, copy, 0, copy.size)
+                    held = app.ambisync.core.capture.Frame(frame.width, frame.height, frame.timestampNanos, copy)
+                    heldVersion = settingsVersion
+                }
             }
             listener = l
             CaptureEngine.addListener(l)

@@ -212,7 +212,7 @@ private fun ColorContent(
         Text(tr("Farbe", "Colour"), style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onBackground)
         Spacer(Modifier.height(8.dp))
         Text(
-tr("Jedes Profil hat eigene Werte. Mit ◀ ▶ einstellen – ist das Profil gerade aktiv, siehst du die Wirkung sofort.", "Each profile has its own values. Adjust with ◀ ▶ – if the profile is active, you see the effect immediately."),
+tr("Jedes Profil hat eigene Werte. Mit ◀ ▶ einstellen – beim aktiven Profil siehst du die Wirkung sofort an den Lampen.", "Each profile has its own values. Adjust with ◀ ▶ – for the active profile you see the effect on the lamps right away."),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

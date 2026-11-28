@@ -46,10 +46,13 @@ import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import app.ambisync.core.color.ColorProfile
 import app.ambisync.core.color.ColorSettings
 import app.ambisync.core.orchestrator.Override
 import app.ambisync.core.orchestrator.Source
 import app.ambisync.data.ColorStore
+import app.ambisync.hue.client
+import app.ambisync.hue.entertainmentAreas
 import app.ambisync.ui.color.label
 import app.ambisync.service.SyncService
 import app.ambisync.sync.LightState
@@ -85,6 +88,8 @@ class QuickPanel(private val service: AccessibilityService) {
 
     private val colorRows = listOf(
         Row.Mode,
+        Row.Area,
+        Row.Profile,
         Row.Number(tr("Helligkeit", "Brightness"), 0.1f, 1f, 0.05f, { it.brightness }, { s, v -> s.copy(brightness = v) }, ::percent),
         Row.Number(tr("Farbintensität", "Colour intensity"), 0.5f, 2f, 0.05f, { it.saturation }, { s, v -> s.copy(saturation = v) }, ::percent),
         Row.Number(tr("Reaktion", "Response"), 0f, 600f, 20f, { it.smoothingMs }, { s, v -> s.copy(smoothingMs = v) }, { "${it.roundToInt()} ms" }),
@@ -104,16 +109,48 @@ class QuickPanel(private val service: AccessibilityService) {
         }, 3_000)
     }
 
+    /** Entertainment areas of the bridge (loaded in the background when the panel opens). */
+    private val areas = mutableStateOf<List<app.ambisync.hue.EntertainmentArea>>(emptyList())
+    /** Area shown in the panel; applied after a short pause so scrolling does not restart the stream every step. */
+    private val shownAreaId = mutableStateOf<String?>(null)
+    private var areaPending = false
+    private val applyArea = Runnable {
+        areaPending = false
+        val id = shownAreaId.value ?: return@Runnable
+        val area = areas.value.firstOrNull { it.id == id } ?: return@Runnable
+        val store = app.ambisync.hue.HueStore(service)
+        if (store.areaId != id) {
+            store.areaId = id
+            store.areaName = area.name
+        }
+    }
+
+    private fun loadAreas() {
+        val store = app.ambisync.hue.HueStore(service)
+        shownAreaId.value = store.areaId
+        thread(name = "ambisync-quick-areas") {
+            val bridge = store.load() ?: return@thread
+            runCatching { bridge.client().entertainmentAreas(bridge.appKey) }
+                .onSuccess { list -> handler.post { areas.value = list } }
+                .onFailure { Log.w("AmbiSync", "Loading areas failed", it) }
+        }
+    }
+
     fun show() {
         color.value = ColorStore(service).load(SyncController.profile.value)
         selected.intValue = 0
         if (SyncController.state.value is LightState.SyncBox) loadBoxValues()
+        loadAreas()
         if (view == null) attach()
         visible.value = true
         scheduleHide()
     }
 
     fun hide() {
+        if (areaPending) {
+            handler.removeCallbacks(applyArea)
+            applyArea.run()
+        }
         visible.value = false
         handler.removeCallbacks(hideRunnable)
         // Remove the window after the slide-out animation.
@@ -170,6 +207,21 @@ class QuickPanel(private val service: AccessibilityService) {
                     val i = order.indexOf(SyncController.override.value)
                     SyncController.setOverride(service, order[(i + dir + order.size) % order.size])
                 }
+            }
+            Row.Area -> {
+                val list = areas.value
+                if (list.isEmpty()) return
+                val i = list.indexOfFirst { it.id == shownAreaId.value }
+                shownAreaId.value = list[((if (i < 0) 0 else i + dir) + list.size) % list.size].id
+                handler.removeCallbacks(applyArea)
+                areaPending = true
+                handler.postDelayed(applyArea, AREA_APPLY_DELAY_MS)
+            }
+            Row.Profile -> {
+                // null = automatic, then the profiles in order.
+                val options = listOf<ColorProfile?>(null) + ColorProfile.entries
+                val i = options.indexOf(SyncController.profileOverride.value)
+                SyncController.setProfileOverride(service, options[(i + dir + options.size) % options.size])
             }
             is Row.Number -> {
                 val current = row.get(color.value)
@@ -261,6 +313,9 @@ class QuickPanel(private val service: AccessibilityService) {
         val brightness by boxBrightness
         val intensity by boxIntensity
         val rows = if (state is LightState.SyncBox) boxRows else colorRows
+        val profileOverride by SyncController.profileOverride.collectAsState()
+        val areaList by areas
+        val areaId by shownAreaId
         androidx.compose.runtime.LaunchedEffect(state is LightState.SyncBox) {
             if (state is LightState.SyncBox) loadBoxValues()
         }
@@ -290,6 +345,18 @@ class QuickPanel(private val service: AccessibilityService) {
             rows.forEachIndexed { i, row ->
                 val (title, value, fraction) = when (row) {
                     Row.Mode -> Triple("Sync", modeText(state, override), null)
+                    Row.Area -> Triple(
+                        tr("Bereich", "Area"),
+                        areaList.firstOrNull { it.id == areaId }?.name
+                            ?: app.ambisync.hue.HueStore(service).areaName ?: "…",
+                        null,
+                    )
+                    Row.Profile -> Triple(
+                        tr("Profil", "Profile"),
+                        // Same style as the Sync row: just the chosen value; the active profile is in the status line.
+                        profileOverride?.label() ?: tr("Automatisch", "Automatic"),
+                        null,
+                    )
                     Row.BoxBrightness -> Triple(
                         tr("Helligkeit (Box)", "Brightness (box)"),
                         brightness?.let { "${(it / 2f).roundToInt()} %" } ?: "…",
@@ -323,7 +390,6 @@ class QuickPanel(private val service: AccessibilityService) {
                 )
                 Spacer(Modifier.height(8.dp))
             }
-            Text(tr("▲▼ wählen · ◀▶ ändern · Zurück schließt", "▲▼ select · ◀▶ change · Back closes"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 
@@ -355,6 +421,8 @@ class QuickPanel(private val service: AccessibilityService) {
         data object Mode : Row
         data object BoxBrightness : Row
         data object BoxIntensity : Row
+        data object Profile : Row
+        data object Area : Row
         class Number(
             val title: String,
             val min: Float,
@@ -394,6 +462,7 @@ class QuickPanel(private val service: AccessibilityService) {
     private companion object {
         const val PANEL_WIDTH_DP = 400
         const val AUTO_HIDE_MS = 10_000L
+        const val AREA_APPLY_DELAY_MS = 1_200L
 
         fun percent(v: Float) = "${(v * 100).roundToInt()} %"
     }

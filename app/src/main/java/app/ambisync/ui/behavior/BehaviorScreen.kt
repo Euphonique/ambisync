@@ -1,17 +1,13 @@
 package app.ambisync.ui.behavior
 
-import app.ambisync.tr
-import androidx.compose.foundation.background
-import app.ambisync.ui.LocalAutoFocus
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
@@ -24,12 +20,12 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.ListItem
 import androidx.tv.material3.MaterialTheme
@@ -38,30 +34,45 @@ import androidx.tv.material3.Text
 import app.ambisync.core.orchestrator.LightAction
 import app.ambisync.core.orchestrator.Situation
 import app.ambisync.data.BehaviorStore
+import app.ambisync.data.NightStore
 import app.ambisync.hue.HueLights
 import app.ambisync.hue.HueScene
 import app.ambisync.hue.HueStore
+import app.ambisync.tr
+import app.ambisync.ui.LocalAutoFocus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** An entry of the behaviour list: one of the situations, or the night mode. */
+private sealed interface Entry {
+    data class Of(val situation: Situation) : Entry
+    data object Night : Entry
+}
+
+private val entries: List<Entry> = Situation.entries.map { Entry.Of(it) } + Entry.Night
+
 /**
- * Two columns: situations on the left, choices for the focused/selected situation on the right.
- * Hue scenes are loaded from the bridge and offered as additional choices.
+ * Behaviour settings as a drill-down (like the Android TV settings): a calm list with the current
+ * choice per entry; OK opens the choices for that entry in place, Back returns to the list.
+ * Never more than two levels side by side (menu rail + this page).
  */
 @Composable
 fun BehaviorScreen() {
     val context = LocalContext.current
     val store = remember { BehaviorStore(context) }
+    val night = remember { NightStore(context) }
     var behavior by remember { mutableStateOf(store.load()) }
-    var selected by remember { mutableStateOf(Situation.Paused) }
+    var opened by remember { mutableStateOf<Entry?>(null) }
+    /** Entry to focus when coming back from the detail view. */
+    var returnTo by remember { mutableStateOf<Entry?>(null) }
+    var nightVersion by remember { mutableStateOf(0) }
     var scenes by remember { mutableStateOf<List<HueScene>?>(null) }
     var scenesError by remember { mutableStateOf<String?>(null) }
-    val firstFocus = remember { FocusRequester() }
-
+    val listFocus = remember { entries.associateWith { FocusRequester() } }
+    val detailFocus = remember { FocusRequester() }
     val autoFocus = LocalAutoFocus.current
+
     LaunchedEffect(Unit) {
-        withFrameNanos { }
-        if (autoFocus) runCatching { firstFocus.requestFocus() }
         withContext(Dispatchers.IO) {
             val bridge = HueStore(context).load()
             if (bridge == null) {
@@ -73,11 +84,26 @@ fun BehaviorScreen() {
             }
         }
     }
+    // Focus handling between list and detail: the user moved there, so focusing is wanted.
+    LaunchedEffect(opened) {
+        withFrameNanos { }
+        val target = opened
+        if (target != null) {
+            runCatching { detailFocus.requestFocus() }
+        } else {
+            val back = returnTo
+            if (back != null) runCatching { listFocus.getValue(back).requestFocus() }
+            else if (autoFocus) runCatching { listFocus.getValue(entries.first()).requestFocus() }
+        }
+    }
+    BackHandler(enabled = opened != null) {
+        returnTo = opened
+        opened = null
+        nightVersion++
+    }
 
-    var nightSelected by remember { mutableStateOf(false) }
-
-    fun choose(action: LightAction) {
-        store.save(selected, action)
+    fun choose(situation: Situation, action: LightAction) {
+        store.save(situation, action)
         behavior = store.load()
     }
 
@@ -86,63 +112,79 @@ fun BehaviorScreen() {
             .fillMaxSize()
             .padding(start = 40.dp, end = 48.dp, top = 40.dp, bottom = 16.dp),
     ) {
-        Text(tr("Verhalten", "Behaviour"), style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onBackground)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            tr("Was die Lampen tun, wenn gerade nichts synchronisiert wird. Änderungen gelten sofort.", "What the lamps do when nothing is being synced. Changes apply immediately."),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(20.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-            LazyColumn(Modifier.width(240.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                items(Situation.entries) { situation ->
-                    ListItem(
-                        selected = situation == selected && !nightSelected,
-                        onClick = { selected = situation; nightSelected = false },
-                        headlineContent = { Text(situation.title()) },
-                        supportingContent = { Text(behavior.actionFor(situation).label()) },
-                        modifier = if (situation == Situation.Paused) Modifier.focusRequester(firstFocus) else Modifier,
-                    )
-                }
-                item(key = "night") {
-                    val night = remember(nightSelected) { app.ambisync.data.NightStore(context) }
-                    ListItem(
-                        selected = nightSelected,
-                        onClick = { nightSelected = true },
-                        headlineContent = { Text(tr("Nachtmodus", "Night mode")) },
-                        supportingContent = { Text(if (night.enabled) tr("an · ${hm(night.startMinutes)}–${hm(night.endMinutes)}", "on · ${hm(night.startMinutes)}–${hm(night.endMinutes)}") else tr("aus", "off")) },
-                    )
+        when (val e = opened) {
+            null -> {
+                Text(tr("Verhalten", "Behaviour"), style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onBackground)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    tr("Was die Lampen tun, wenn gerade nichts synchronisiert wird.", "What the lamps do when nothing is being synced."),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(20.dp))
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(entries, key = { it.toString() }) { entry ->
+                        nightVersion.let { }
+                        val (title, value) = when (entry) {
+                            is Entry.Of -> entry.situation.title() to behavior.actionFor(entry.situation).label()
+                            Entry.Night -> tr("Nachtmodus", "Night mode") to
+                                if (night.enabled) "${hm(night.startMinutes)}–${hm(night.endMinutes)}" else tr("aus", "off")
+                        }
+                        ListItem(
+                            selected = false,
+                            onClick = { opened = entry },
+                            headlineContent = { Text(title) },
+                            // Default content colour: readable both focused (light) and unfocused (dark).
+                            trailingContent = { Text("$value  ›") },
+                            modifier = Modifier.focusRequester(listFocus.getValue(entry)),
+                        )
+                    }
                 }
             }
-            if (nightSelected) NightPane(Modifier.weight(1f)) else Column(Modifier.weight(1f)) {
-                Text(selected.explanation(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(12.dp))
-                val current = behavior.actionFor(selected)
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-                    items(selected.options(), key = { it.label() }) { option ->
-                        Choice(option.label(), null, current == option) { choose(option) }
-                    }
-                    item(key = "scenes-header") {
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            tr("Hue-Szene", "Hue scene"),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                    }
-                    val list = scenes
-                    if (list == null) {
-                        item(key = "scenes-loading") {
-                            Text(scenesError ?: tr("Lade Szenen …", "Loading scenes …"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+            else -> {
+                val title = if (e is Entry.Of) e.situation.title() else tr("Nachtmodus", "Night mode")
+                val explanation = if (e is Entry.Of) e.situation.explanation() else tr(
+                    "Dimmt alle Farbprofile in einem Zeitfenster, z. B. abends. Gilt auch über Mitternacht hinweg.",
+                    "Dims all colour profiles within a time window, e.g. in the evening. Works across midnight.",
+                )
+                Text("‹  $title", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
+                Spacer(Modifier.height(8.dp))
+                Text(explanation, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(16.dp))
+                if (e is Entry.Of) {
+                    val situation = e.situation
+                    val current = behavior.actionFor(situation)
+                    val options = situation.options()
+                    // Focus the current choice, so OK/Back without moving keeps everything as it is.
+                    val focusIndex = options.indexOf(current)
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+                        items(options, key = { it.label() }) { option ->
+                            val focus = option == current || (focusIndex < 0 && option == options.first())
+                            Choice(
+                                option.label(), null, current == option,
+                                modifier = if (focus) Modifier.focusRequester(detailFocus) else Modifier,
+                            ) { choose(situation, option) }
                         }
-                    } else {
-                        items(list, key = { it.id }) { scene ->
-                            val action = LightAction.Scene(scene.id, scene.name)
-                            Choice(scene.name, scene.groupName, (current as? LightAction.Scene)?.id == scene.id) { choose(action) }
+                        item(key = "scenes-header") {
+                            Spacer(Modifier.height(12.dp))
+                            Text(tr("Hue-Szene", "Hue scene"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground)
+                            Spacer(Modifier.height(4.dp))
+                        }
+                        val list = scenes
+                        if (list == null) {
+                            item(key = "scenes-loading") {
+                                Text(scenesError ?: tr("Lade Szenen …", "Loading scenes …"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        } else {
+                            items(list, key = { it.id }) { scene ->
+                                val action = LightAction.Scene(scene.id, scene.name)
+                                Choice(scene.name, scene.groupName, (current as? LightAction.Scene)?.id == scene.id) { choose(situation, action) }
+                            }
                         }
                     }
+                } else {
+                    NightPane(Modifier, detailFocus)
                 }
             }
         }
@@ -153,7 +195,7 @@ private fun hm(minutes: Int) = "%02d:%02d".format(minutes / 60, minutes % 60)
 
 /** Night mode: dims all profiles in a time window. */
 @Composable
-private fun NightPane(modifier: Modifier) {
+private fun NightPane(modifier: Modifier, firstFocus: FocusRequester) {
     val context = LocalContext.current
     val store = remember { app.ambisync.data.NightStore(context) }
     var enabled by remember { mutableStateOf(store.enabled) }
@@ -180,15 +222,10 @@ private fun NightPane(modifier: Modifier) {
     }
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            tr("Dimmt alle Farbprofile in einem Zeitfenster, z. B. abends. Gilt auch über Mitternacht hinweg.", "Dims all colour profiles within a time window, e.g. in the evening. Works across midnight."),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(8.dp))
         ListItem(
             selected = false,
             onClick = { enabled = !enabled; store.enabled = enabled },
+            modifier = Modifier.focusRequester(firstFocus),
             headlineContent = { Text(tr("Nachtmodus", "Night mode")) },
             trailingContent = { androidx.tv.material3.Switch(checked = enabled, onCheckedChange = null) },
         )
@@ -199,10 +236,11 @@ private fun NightPane(modifier: Modifier) {
 }
 
 @Composable
-private fun Choice(title: String, subtitle: String?, checked: Boolean, onClick: () -> Unit) {
+private fun Choice(title: String, subtitle: String?, checked: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     ListItem(
         selected = false,
         onClick = onClick,
+        modifier = modifier,
         headlineContent = { Text(title) },
         supportingContent = subtitle?.let { { Text(it) } },
         leadingContent = { RadioButton(selected = checked, onClick = null) },

@@ -70,6 +70,7 @@ fun StatusScreen() {
     val override by SyncController.override.collectAsState()
     val playback by SyncController.playback.collectAsState()
     val profile by SyncController.profile.collectAsState()
+    val profileManual by SyncController.profileOverride.collectAsState()
     val hdr by SyncController.hdr.collectAsState()
     val night by SyncController.night.collectAsState()
     val drm by SyncController.protectedContent.collectAsState()
@@ -107,7 +108,8 @@ fun StatusScreen() {
             )
             if (light is LightState.Streaming) {
                 Text(
-                    tr("Farbprofil: ${profile.label()}", "Colour profile: ${profile.label()}") + when (hdr) {
+                    tr("Farbprofil: ${profile.label()}", "Colour profile: ${profile.label()}") +
+                        (if (profileManual != null) tr(" (manuell)", " (manual)") else "") + when (hdr) {
                         app.ambisync.core.color.HdrMode.Hdr10 -> tr(" (HDR10 / Dolby Vision erkannt)", " (HDR10 / Dolby Vision detected)")
                         app.ambisync.core.color.HdrMode.Hlg -> tr(" (HLG erkannt)", " (HLG detected)")
                         app.ambisync.core.color.HdrMode.Sdr -> ""
