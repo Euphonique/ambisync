@@ -71,6 +71,14 @@ private enum class SetupStep(val title: String, val description: String, val opt
         tr("Quellen", "Sources"),
         tr("Lege fest, wie HDMI-Eingänge, Startbildschirm und TV-Programm synchronisiert werden. Alle Apps stehen auf „Standard“ – das kannst du später unter „Quellen“ ändern.", "Choose how HDMI inputs, the home screen and live TV are synced. All apps use “Standard” – you can change that later under “Sources”."),
     ),
+    Remote(
+        tr("Fernbedienung", "Remote control"),
+        tr(
+            "Optional: eine Taste schaltet AmbiSync an und aus, eine andere öffnet das Schnellmenü – auch während Filmen. Gut geeignet sind die Farbtasten.",
+            "Optional: one key switches AmbiSync on and off, another opens the quick menu – also during films. The colour keys work well.",
+        ),
+        optional = true,
+    ),
     Done(
         tr("Fertig", "Done"),
         tr("Alles eingerichtet. Du kannst die Einstellungen jederzeit wieder ändern.", "All set. You can change the settings at any time."),
@@ -202,6 +210,10 @@ private fun StepContent(
             if (step == SetupStep.SyncBox) {
                 Spacer(Modifier.height(24.dp))
                 SyncBoxStep()
+            }
+            if (step == SetupStep.Remote) {
+                Spacer(Modifier.height(20.dp))
+                RemoteStep()
             }
             if (step == SetupStep.Sources) {
                 Spacer(Modifier.height(20.dp))

@@ -6,6 +6,9 @@ import app.ambisync.ui.LocalAutoFocus
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
+import androidx.tv.material3.OutlinedButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -67,13 +70,41 @@ fun AdbStep(onConnected: () -> Unit) {
         if (AdbSelfClient(context).hasKey()) connect()
     }
 
+    // Network debugging still off: check every few seconds (also catches the return from the
+    // settings) and connect as soon as the port opens; the authorisation prompt then appears.
+    val disabled = (check as? AdbCheck.Failed)?.reason == AdbSelfException.Reason.Disabled
+    var devOptions by remember { mutableStateOf(SystemSettings.developerOptionsEnabled(context)) }
+    LaunchedEffect(disabled) {
+        while (disabled) {
+            kotlinx.coroutines.delay(3_000)
+            devOptions = SystemSettings.developerOptionsEnabled(context)
+            if (withContext(Dispatchers.IO) { SystemSettings.adbPortOpen() }) {
+                connect()
+                break
+            }
+        }
+    }
+
     Column {
-        Button(
-            // Not disabled while running (a disabled button loses the focus); repeated clicks are ignored.
-            onClick = { if (check != AdbCheck.Running) connect() },
-            modifier = Modifier.focusRequester(buttonFocus),
-        ) {
-            Text(if (check is AdbCheck.Failed) tr("Erneut versuchen", "Try again") else tr("Verbinden", "Connect"))
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Button(
+                // Not disabled while running (a disabled button loses the focus); repeated clicks are ignored.
+                onClick = { if (check != AdbCheck.Running) connect() },
+                modifier = Modifier.focusRequester(buttonFocus),
+            ) {
+                Text(if (check is AdbCheck.Failed) tr("Erneut versuchen", "Try again") else tr("Verbinden", "Connect"))
+            }
+            if (disabled) {
+                OutlinedButton(onClick = {
+                    SystemSettings.open(
+                        context,
+                        if (devOptions) android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS
+                        else android.provider.Settings.ACTION_DEVICE_INFO_SETTINGS,
+                    )
+                }) {
+                    Text(if (devOptions) tr("Entwickleroptionen öffnen", "Open developer options") else tr("Geräteinfo öffnen", "Open device info"))
+                }
+            }
         }
         Spacer(Modifier.height(16.dp))
         val (text, isError) = when (val c = check) {
@@ -82,9 +113,17 @@ fun AdbStep(onConnected: () -> Unit) {
             is AdbCheck.Ok -> tr("Verbunden mit ${c.model}. Weiter geht's.", "Connected to ${c.model}. Let's continue.") to false
             is AdbCheck.Failed -> when (c.reason) {
                 AdbSelfException.Reason.Disabled ->
-                    tr("Netzwerk-Debugging ist aus. Einstellungen → System → Info → 7× auf „Build“ ", "Network debugging is off. Settings → System → About → press “Build” 7 times ") +
-                        tr("(Entwickleroptionen freischalten), dann in den Entwickleroptionen ", "(unlock developer options), then in the developer options ") +
-                        tr("„USB-Debugging“ und – falls vorhanden – „Netzwerk-Debugging“ aktivieren.", "enable “USB debugging” and – if available – “Network debugging”.")
+                    if (devOptions) {
+                        tr(
+                            "Netzwerk-Debugging ist aus. Öffne die Entwickleroptionen und aktiviere „USB-Debugging“ und – falls vorhanden – „Netzwerk-Debugging“. Danach mit „Zurück“ hierher: AmbiSync verbindet sich automatisch.",
+                            "Network debugging is off. Open the developer options and enable “USB debugging” and – if available – “Network debugging”. Then come back with Back: AmbiSync connects automatically.",
+                        )
+                    } else {
+                        tr(
+                            "Netzwerk-Debugging ist aus. Öffne die Geräteinfo und drücke 7× auf „Build“, um die Entwickleroptionen freizuschalten. Danach mit „Zurück“ hierher – dann erscheint „Entwickleroptionen öffnen“.",
+                            "Network debugging is off. Open the device info and press “Build” 7 times to unlock the developer options. Then come back with Back – “Open developer options” appears.",
+                        )
+                    }
                 AdbSelfException.Reason.Unauthorized ->
                     tr("Die Abfrage wurde abgelehnt oder nicht beantwortet. Bitte erneut versuchen und „Immer zulassen“ wählen.", "The prompt was declined or not answered. Please try again and choose “Always allow”.")
                 AdbSelfException.Reason.Failed -> tr("Verbindung fehlgeschlagen: ${c.message}", "Connection failed: ${c.message}")
