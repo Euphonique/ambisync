@@ -9,3 +9,5 @@ captures/
 frames/
 # Release APKs
 dist/
+# Design sources (Photoshop), kept locally only
+*.psd
