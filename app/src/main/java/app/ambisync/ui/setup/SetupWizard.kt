@@ -22,10 +22,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
@@ -136,14 +139,36 @@ private fun StepContent(
     val nextFocus = remember { FocusRequester() }
     // Steps with their own action (e.g. "Verbinden") gate the "Weiter" button.
     var canProceed by remember(step) { mutableStateOf(step !in setOf(SetupStep.Adb, SetupStep.Bridge, SetupStep.Area)) }
-    LaunchedEffect(step, canProceed) { if (canProceed) nextFocus.requestFocus() }
+    var nextHasFocus by remember { mutableStateOf(false) }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    LaunchedEffect(step, canProceed) {
+        // Retry until the button really has the focus: when the wizard is opened from the main
+        // screen, the old screen is torn down after the first request and takes the focus with it.
+        if (!canProceed) return@LaunchedEffect
+        // Let the key release of the button that opened the wizard pass first; otherwise the new
+        // button gets the focus without its focus highlight.
+        kotlinx.coroutines.delay(250)
+        // Reset the focus completely, then focus the button again, so it receives a fresh focus
+        // event and shows its highlight.
+        focusManager.clearFocus(force = true)
+        nextHasFocus = false
+        repeat(20) {
+            withFrameNanos { }
+            if (nextHasFocus) return@LaunchedEffect
+            runCatching { nextFocus.requestFocus() }
+            kotlinx.coroutines.delay(50)
+        }
+    }
 
     Column(modifier, verticalArrangement = Arrangement.Center) {
         if (step == SetupStep.Welcome) {
+            // The TV banner (logo with frame and lettering) as welcome image.
             androidx.compose.foundation.Image(
-                painter = androidx.compose.ui.res.painterResource(app.ambisync.R.drawable.ambisync_symbol),
-                contentDescription = null,
-                modifier = Modifier.size(width = 160.dp, height = 149.dp),
+                painter = androidx.compose.ui.res.painterResource(app.ambisync.R.drawable.banner),
+                contentDescription = "AmbiSync",
+                modifier = Modifier
+                    .size(width = 288.dp, height = 162.dp)
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)),
             )
             Spacer(Modifier.height(16.dp))
         }
@@ -191,7 +216,13 @@ private fun StepContent(
             if (step.optional) {
                 OutlinedButton(onClick = onNext) { Text(tr("Überspringen", "Skip")) }
             }
-            Button(onClick = onNext, enabled = canProceed, modifier = Modifier.focusRequester(nextFocus)) {
+            Button(
+                onClick = onNext,
+                enabled = canProceed,
+                modifier = Modifier
+                    .focusRequester(nextFocus)
+                    .onFocusChanged { nextHasFocus = it.isFocused },
+            ) {
                 Text(if (isLast) tr("Los geht's", "Let's go") else tr("Weiter", "Next"))
             }
         }
