@@ -66,7 +66,7 @@ private enum class SetupStep(val title: String, val description: String, val opt
     ),
     Sources(
         tr("Quellen", "Sources"),
-        tr("Lege fest, welche Apps und Eingänge synchronisiert werden. Nur die Systemeinstellungen sind standardmäßig aus.", "Choose which apps and inputs are synced. Only the system settings are off by default."),
+        tr("Lege fest, wie HDMI-Eingänge, Startbildschirm und TV-Programm synchronisiert werden. Alle Apps stehen auf „Standard“ – das kannst du später unter „Quellen“ ändern.", "Choose how HDMI inputs, the home screen and live TV are synced. All apps use “Standard” – you can change that later under “Sources”."),
     ),
     Done(
         tr("Fertig", "Done"),
@@ -180,7 +180,7 @@ private fun StepContent(
             }
             if (step == SetupStep.Sources) {
                 Spacer(Modifier.height(20.dp))
-                SourcesList(Modifier.width(640.dp))
+                SourcesList(Modifier.width(640.dp), showApps = false)
             }
         }
         Spacer(Modifier.height(24.dp))

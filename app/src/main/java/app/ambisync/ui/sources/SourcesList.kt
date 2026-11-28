@@ -1,12 +1,21 @@
 package app.ambisync.ui.sources
 
 import app.ambisync.tr
+import app.ambisync.ui.color.label
+import app.ambisync.core.color.ColorProfile
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.Key
+import app.ambisync.ui.scrollbar
 import android.content.Intent
 import app.ambisync.ui.LocalAutoFocus
 import android.graphics.drawable.Drawable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -38,13 +47,17 @@ private class AppEntry(val packageName: String, val label: String, val icon: Ima
 
 /** Toggle list: HDMI, TV broadcast and every launchable TV app. */
 @Composable
-fun SourcesList(modifier: Modifier = Modifier) {
+fun SourcesList(
+    modifier: Modifier = Modifier,
+    /** The setup wizard shows only inputs, home screen and live TV; apps are configured later. */
+    showApps: Boolean = true,
+) {
     val context = LocalContext.current
     val rules = remember { SourceRules(context) }
     val hasSyncBox = remember { SyncBoxStore(context).isPaired() }
     // Labels and icons of all apps are slow to load: do it in the background.
     val apps by produceState(initialValue = emptyList<AppEntry>()) {
-        value = withContext(Dispatchers.IO) { loadApps(context, rules) }
+        if (showApps) value = withContext(Dispatchers.IO) { loadApps(context, rules) }
     }
     // Bump to recompose after a toggle (rules live in SharedPreferences).
     var version by remember { mutableStateOf(0) }
@@ -54,7 +67,9 @@ fun SourcesList(modifier: Modifier = Modifier) {
         withFrameNanos { }
         if (autoFocus) runCatching { firstFocus.requestFocus() }
     }
-    SourcesListContent(modifier, rules, hasSyncBox, apps, version, { version++ }, firstFocus)
+    androidx.compose.runtime.CompositionLocalProvider(LocalCompactRows provides !showApps) {
+        SourcesListContent(modifier, rules, hasSyncBox, if (showApps) apps else emptyList(), version, { version++ }, firstFocus)
+    }
 }
 
 private fun loadApps(context: android.content.Context, rules: SourceRules): List<AppEntry> {
@@ -82,75 +97,148 @@ private fun SourcesListContent(
     firstFocus: FocusRequester,
 ) {
     val context = LocalContext.current
-    val games = remember { app.ambisync.source.GameInputs(context) }
-    val hdmiInputs = remember { games.hdmiInputs() }
-    LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item(key = "hdmi") {
+    val colors = remember { app.ambisync.data.ColorStore(context) }
+    val hdmiInputs = remember { rules.games.hdmiInputs() }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    LazyColumn(
+        modifier.scrollbar(listState, androidx.tv.material3.MaterialTheme.colorScheme.onSurfaceVariant).padding(end = 14.dp),
+        state = listState,
+        verticalArrangement = Arrangement.spacedBy(if (LocalCompactRows.current) 2.dp else 4.dp),
+        contentPadding = PaddingValues(bottom = if (LocalCompactRows.current) 0.dp else 24.dp),
+    ) {
+        items(hdmiInputs, key = { "hdmi-" + it.id }) { input ->
             version.let { }
-            Toggle(
-                title = tr("HDMI-Eingänge", "HDMI inputs"),
-                subtitle = if (hasSyncBox && rules.useSyncBox) tr("über die Sync Box", "via the Sync Box") else tr("AmbiSync nimmt das Bild selbst auf", "AmbiSync captures the picture itself"),
-                checked = rules.hdmiEnabled,
-                onToggle = { rules.hdmiEnabled = !rules.hdmiEnabled; bump() },
-                modifier = Modifier.focusRequester(firstFocus),
-            )
-        }
-        items(hdmiInputs, key = { "game-" + it.id }) { input ->
-            version.let { }
-            val mode = games.mode(input.id)
-            val detected = games.isGame(input.id)
-            Toggle(
-                title = tr("Spielmodus: ${input.label}", "Game mode: ${input.label}"),
-                subtitle = when (mode) {
-                    app.ambisync.source.GameInputs.Mode.Auto -> tr("Automatisch – ", "Automatic – ") + if (detected) tr("Konsole erkannt", "console detected") else tr("keine Konsole erkannt", "no console detected")
-                    app.ambisync.source.GameInputs.Mode.On -> tr("Immer an (ohne Glättung)", "Always on (no smoothing)")
-                    app.ambisync.source.GameInputs.Mode.Off -> tr("Aus", "Off")
+            // "Sync Box" only exists while a box is paired; without one such a port behaves (and shows) as automatic.
+            val setting = rules.hdmiSetting(input.id).let { if (it == SourceRules.HDMI_SYNC_BOX && !hasSyncBox) SourceRules.HDMI_AUTO else it }
+            val options = listOf(SourceRules.HDMI_OFF) +
+                (if (hasSyncBox) listOf(SourceRules.HDMI_SYNC_BOX) else emptyList()) +
+                SourceRules.HDMI_AUTO + ColorProfile.entries.map { it.name }
+            val viaBox = hasSyncBox && setting == SourceRules.HDMI_SYNC_BOX
+            Stepper(
+                title = input.label,
+                subtitle = when {
+                    viaBox -> tr("Die Sync Box übernimmt das Licht", "The Sync Box drives the lights")
+                    setting == SourceRules.HDMI_AUTO -> if (rules.games.isGame(input.id)) tr("Konsole erkannt → Spiel", "console detected → Game") else tr("keine Konsole erkannt → Standard", "no console detected → Standard")
+                    else -> null
                 },
-                checked = detected,
-                onToggle = {
-                    val next = app.ambisync.source.GameInputs.Mode.entries.let { it[(it.indexOf(mode) + 1) % it.size] }
-                    games.setMode(input.id, next)
+                value = when (setting) {
+                    SourceRules.HDMI_OFF -> tr("Aus", "Off")
+                    SourceRules.HDMI_AUTO -> tr("Automatisch", "Automatic")
+                    SourceRules.HDMI_SYNC_BOX -> "Sync Box"
+                    else -> runCatching { ColorProfile.valueOf(setting).label() }.getOrDefault(setting)
+                },
+                onStep = { d ->
+                    val i = options.indexOf(setting).coerceAtLeast(0)
+                    rules.setHdmiSetting(input.id, options[(i + d + options.size) % options.size])
                     bump()
                 },
-            )
-        }
-        if (hasSyncBox) item(key = "syncbox") {
-            version.let { }
-            Toggle(
-                title = tr("Sync Box für HDMI nutzen", "Use Sync Box for HDMI"),
-                subtitle = tr("Aus: AmbiSync synct auch HDMI selbst", "Off: AmbiSync also syncs HDMI itself"),
-                checked = rules.useSyncBox,
-                onToggle = { rules.useSyncBox = !rules.useSyncBox; bump() },
+                modifier = if (input == hdmiInputs.first()) Modifier.focusRequester(firstFocus) else Modifier,
             )
         }
         item(key = "home") {
             version.let { }
-            Toggle(
+            ProfileStepper(
+                modifier = if (hdmiInputs.isEmpty()) Modifier.focusRequester(firstFocus) else Modifier,
                 title = tr("Startbildschirm", "Home screen"),
                 subtitle = tr("Launcher, z. B. Google TV oder Projectivy", "Launchers, e.g. Google TV or Projectivy"),
-                checked = rules.homeEnabled,
-                onToggle = { rules.homeEnabled = !rules.homeEnabled; bump() },
+                value = if (rules.homeEnabled) colors.homeProfile else null,
+                onChange = { p ->
+                    rules.homeEnabled = p != null
+                    if (p != null) colors.homeProfile = p
+                    bump()
+                },
             )
         }
         item(key = "tuner") {
             version.let { }
-            Toggle(
+            ProfileStepper(
                 title = tr("TV-Programm", "Live TV"),
                 subtitle = tr("Antenne, Kabel, Satellit", "Antenna, cable, satellite"),
-                checked = rules.tunerEnabled,
-                onToggle = { rules.tunerEnabled = !rules.tunerEnabled; bump() },
+                value = if (rules.tunerEnabled) colors.tunerProfile else null,
+                onChange = { p ->
+                    rules.tunerEnabled = p != null
+                    if (p != null) colors.tunerProfile = p
+                    bump()
+                },
             )
         }
         items(apps, key = { it.packageName }) { app ->
             version.let { }
-            Toggle(
+            ProfileStepper(
                 title = app.label,
                 subtitle = if (app.packageName in rules.defaultOff) tr("System – standardmäßig aus", "System – off by default") else null,
-                checked = rules.isAppEnabled(app.packageName),
-                onToggle = { rules.setAppEnabled(app.packageName, !rules.isAppEnabled(app.packageName)); bump() },
+                value = if (rules.isAppEnabled(app.packageName)) colors.appProfile(app.packageName) else null,
+                onChange = { p ->
+                    rules.setAppEnabled(app.packageName, p != null)
+                    if (p != null) colors.setAppProfile(app.packageName, p)
+                    bump()
+                },
                 icon = app.icon,
             )
         }
+    }
+}
+
+/** "Aus" or a colour profile, chosen with ◀ ▶ (OK steps forward). */
+@Composable
+private fun ProfileStepper(
+    modifier: Modifier = Modifier,
+    title: String,
+    subtitle: String?,
+    value: ColorProfile?,
+    onChange: (ColorProfile?) -> Unit,
+    icon: ImageBitmap? = null,
+) {
+    val options = listOf<ColorProfile?>(null) + ColorProfile.entries
+    Stepper(
+        title = title,
+        subtitle = subtitle,
+        value = value?.label() ?: tr("Aus", "Off"),
+        onStep = { d -> onChange(options[(options.indexOf(value) + d + options.size) % options.size]) },
+        modifier = modifier,
+        icon = icon,
+    )
+}
+
+/** Wizard: dense one-line rows without subtitles, so the list fits without scrolling. */
+private val LocalCompactRows = androidx.compose.runtime.compositionLocalOf { false }
+
+@Composable
+private fun Stepper(
+    title: String,
+    subtitle: String?,
+    value: String,
+    onStep: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageBitmap? = null,
+) {
+    if (LocalCompactRows.current) {
+        androidx.tv.material3.DenseListItem(
+            selected = false,
+            onClick = { onStep(+1) },
+            headlineContent = { Text(title) },
+            trailingContent = { Text("◀ $value ▶") },
+            modifier = modifier.stepKeys(onStep),
+        )
+        return
+    }
+    ListItem(
+        selected = false,
+        onClick = { onStep(+1) },
+        headlineContent = { Text(title) },
+        supportingContent = subtitle?.let { { Text(it) } },
+        leadingContent = icon?.let { { Image(it, contentDescription = null, modifier = Modifier.size(32.dp)) } },
+        trailingContent = { Text("◀ $value ▶") },
+        modifier = modifier.stepKeys(onStep),
+    )
+}
+
+private fun Modifier.stepKeys(onStep: (Int) -> Unit) = onPreviewKeyEvent { e ->
+    if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+    when (e.key) {
+        Key.DirectionLeft -> { onStep(-1); true }
+        Key.DirectionRight -> { onStep(+1); true }
+        else -> false
     }
 }
 

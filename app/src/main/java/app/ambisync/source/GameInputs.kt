@@ -22,11 +22,8 @@ class GameInputs(private val context: Context) {
 
     fun setMode(inputId: String, mode: Mode) = prefs.edit().putString("game:$inputId", mode.name).apply()
 
-    fun isGame(inputId: String): Boolean = when (mode(inputId)) {
-        Mode.On -> true
-        Mode.Off -> false
-        Mode.Auto -> names(inputId).any { GAME_NAMES.containsMatchIn(it) }
-    }
+    /** Automatic console detection only (the per-input setting lives in SourceRules). */
+    fun isGame(inputId: String): Boolean = names(inputId).any { GAME_NAMES.containsMatchIn(it) }
 
     /** HDMI port inputs (not the CEC device entries below them). */
     fun hdmiInputs(): List<HdmiInput> = runCatching {
@@ -36,14 +33,23 @@ class GameInputs(private val context: Context) {
             .sortedBy { it.label }
     }.getOrDefault(emptyList())
 
-    /** Label of the input itself plus all devices connected to it. */
+    /** The HDMI port an input belongs to (a CEC device entry maps to its port). */
+    fun portOf(inputId: String): String =
+        runCatching { tv?.getTvInputInfo(inputId)?.parentId }.getOrNull() ?: inputId
+
+    /**
+     * Names used for automatic console detection:
+     * - the session runs on a specific CEC device: only that device's name,
+     * - exactly one device behind the port: port label + that device,
+     * - several devices (e.g. an AV receiver): only the port label (the user can rename the
+     *   input, e.g. "PlayStation"), because the active device behind a receiver is not known.
+     */
     fun names(inputId: String): List<String> = runCatching {
         val all = tv?.tvInputList.orEmpty()
-        val self = all.firstOrNull { it.id == inputId }
-        val parent = self?.parentId
-        // The session may run on a CEC device entry: then also look at its port and siblings.
-        val related = all.filter { it.id == inputId || it.parentId == inputId || (parent != null && (it.id == parent || it.parentId == parent)) }
-        related.map { label(it) }
+        val self = all.firstOrNull { it.id == inputId } ?: return@runCatching emptyList()
+        if (self.parentId != null) return@runCatching listOf(label(self))
+        val children = all.filter { it.parentId == inputId }
+        listOf(label(self)) + if (children.size == 1) listOf(label(children.single())) else emptyList()
     }.getOrDefault(emptyList())
 
     private fun label(info: TvInputInfo): String =

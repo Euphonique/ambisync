@@ -39,6 +39,7 @@ import app.ambisync.hue.HueLights
 import app.ambisync.hue.HueScene
 import app.ambisync.hue.HueStore
 import app.ambisync.tr
+import app.ambisync.ui.scrollbar
 import app.ambisync.ui.LocalAutoFocus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -171,7 +172,13 @@ fun BehaviorScreen() {
                     val options = situation.options()
                     // Focus the current choice, so OK/Back without moving keeps everything as it is.
                     val focusIndex = options.indexOf(current)
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+                    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+                    LazyColumn(
+                        Modifier.scrollbar(listState, MaterialTheme.colorScheme.onSurfaceVariant).padding(end = 14.dp),
+                        state = listState,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        contentPadding = PaddingValues(bottom = 24.dp),
+                    ) {
                         items(options, key = { it.label() }) { option ->
                             val focus = option == current || (focusIndex < 0 && option == options.first())
                             Choice(

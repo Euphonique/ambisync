@@ -51,10 +51,42 @@ class SourceRules(private val context: Context) {
         get() = prefs.getBoolean("use_syncbox", true)
         set(value) = prefs.edit().putBoolean("use_syncbox", value).apply()
 
+    val games by lazy { GameInputs(context) }
+
+    /**
+     * Setting of an HDMI port: [HDMI_OFF], [HDMI_AUTO] or a colour profile name.
+     * Migrated from the former global HDMI switch and the per-input game mode.
+     */
+    fun hdmiSetting(portId: String): String = prefs.getString("hdmi:$portId", null) ?: when {
+        !hdmiEnabled -> HDMI_OFF
+        // Former global switch "Sync Box für HDMI nutzen": every enabled port went through the box.
+        useSyncBox && syncBoxPaired() -> HDMI_SYNC_BOX
+        games.mode(portId) == GameInputs.Mode.On -> app.ambisync.core.color.ColorProfile.Game.name
+        games.mode(portId) == GameInputs.Mode.Off -> app.ambisync.core.color.ColorProfile.Standard.name
+        else -> HDMI_AUTO
+    }
+
+    fun setHdmiSetting(portId: String, value: String) = prefs.edit().putString("hdmi:$portId", value).apply()
+
+    /** The port is set to hand the lights to the Sync Box. */
+    fun hdmiUsesSyncBox(inputId: String): Boolean = hdmiSetting(games.portOf(inputId)) == HDMI_SYNC_BOX
+
+    private fun syncBoxPaired() = app.ambisync.syncbox.SyncBoxStore(context).isPaired()
+
+    /** Profile wanted for an HDMI source; null = automatic (console -> Game, otherwise Standard). */
+    fun hdmiProfile(inputId: String): app.ambisync.core.color.ColorProfile? =
+        hdmiSetting(games.portOf(inputId)).let { v -> runCatching { app.ambisync.core.color.ColorProfile.valueOf(v) }.getOrNull() }
+
     fun isEnabled(source: Source): Boolean = when (source) {
         Source.Standby -> false
         is Source.App -> isAppEnabled(source.packageName)
-        is Source.Hdmi -> hdmiEnabled
+        is Source.Hdmi -> hdmiSetting(games.portOf(source.inputId)) != HDMI_OFF
         is Source.TvTuner -> tunerEnabled
+    }
+
+    companion object {
+        const val HDMI_OFF = "off"
+        const val HDMI_AUTO = "auto"
+        const val HDMI_SYNC_BOX = "syncbox"
     }
 }

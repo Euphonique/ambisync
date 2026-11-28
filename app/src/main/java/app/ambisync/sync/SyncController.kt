@@ -323,11 +323,13 @@ object SyncController {
             if (playback != _playback.value) Log.i(TAG, "Playback: $playback")
             _playback.value = playback
 
-            val syncBox = syncBoxStore.load()?.takeIf { rules.useSyncBox }
+            val syncBox = syncBoxStore.load()
+            // The Sync Box is used per HDMI port (setting "Sync Box"), not for all HDMI inputs.
+            val portWantsBox = source is Source.Hdmi && rules.hdmiUsesSyncBox(source.inputId)
             val inputs = Inputs(
                 source = source,
                 sourceEnabled = rules.isEnabled(source),
-                syncBoxUsable = syncBox != null && now >= syncBoxDownUntil,
+                syncBoxUsable = syncBox != null && portWantsBox && now >= syncBoxDownUntil,
                 override = if (_calibrating.value) Override.AlwaysOn else _override.value,
                 playback = if (_calibrating.value) Playback.Unknown else playback,
                 behavior = behaviorStore.load(),
@@ -390,8 +392,11 @@ object SyncController {
          * 3 s while AmbiSync drives the lights), otherwise the profile assigned to the app.
          */
         private fun updateProfile(detector: SourceDetector, source: Source, now: Long) {
-            // AmbiSync's own UI in front: keep the profile of the source the lights are holding.
-            if (source is Source.App && source.packageName == context.packageName && !_calibrating.value) return
+            // AmbiSync's own UI in front: keep the profile of the source the lights are holding,
+            // unless the user picks a profile explicitly (then it must apply right away).
+            if (source is Source.App && source.packageName == context.packageName && !_calibrating.value &&
+                _profileOverride.value == null
+            ) return
             if (target is Target.Own) {
                 if (now - lastHdrCheck > 3_000) {
                     lastHdrCheck = now
@@ -405,8 +410,15 @@ object SyncController {
             } else {
                 _hdr.value = HdrMode.Sdr
             }
-            val assigned = if (source is Source.App) colorStore.appProfile(source.packageName) else ColorProfile.Standard
-            val game = source is Source.Hdmi && source.isGame
+            val assigned = when (source) {
+                is Source.App -> colorStore.appProfile(source.packageName)
+                is Source.TvTuner -> colorStore.tunerProfile
+                // HDMI: fixed profile per port, or automatic (detected console -> Game).
+                is Source.Hdmi -> rules.hdmiProfile(source.inputId)
+                    ?: if (source.isGame) ColorProfile.Game else ColorProfile.Standard
+                else -> ColorProfile.Standard
+            }
+            val game = false // consoles are already part of the assigned profile
             val profile = _profileOverride.value ?: ColorProfile.select(_hdr.value, assigned, game)
             val nightNow = nightStore.isActiveNow()
             nightDim = nightStore.dim

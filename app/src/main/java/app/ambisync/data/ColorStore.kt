@@ -83,6 +83,16 @@ class ColorStore(private val context: Context) {
     fun setAppProfile(packageName: String, profile: ColorProfile) =
         prefs.edit().putString("app:$packageName", profile.name).apply()
 
+    /** Profile of all home screens (launchers) together. */
+    var homeProfile: ColorProfile
+        get() = homePackages.firstOrNull()?.let { appProfile(it) } ?: ColorProfile.Calm
+        set(value) = homePackages.forEach { setAppProfile(it, value) }
+
+    /** Profile for live TV (tuner). */
+    var tunerProfile: ColorProfile
+        get() = prefs.getString("tuner_profile", null)?.let { runCatching { ColorProfile.valueOf(it) }.getOrNull() } ?: ColorProfile.Standard
+        set(value) = prefs.edit().putString("tuner_profile", value.name).apply()
+
     /** Before profiles existed there was one set of values; keep the user's tuning for Standard and HDR. */
     private fun migrateSingleProfile() {
         if (!prefs.contains("brightness")) return

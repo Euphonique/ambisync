@@ -28,14 +28,15 @@ enum class ColorProfile {
 
     companion object {
         /**
-         * The profile to use: a game console always gets [Game] (reaction time matters most),
-         * HDR content gets [Hdr] (it needs the boost regardless of the app), otherwise the profile
-         * assigned to the app.
+         * The profile to use:
+         * - a game console, or an app assigned [Game], gets [Game] (reaction time matters most),
+         * - HDR content gets [Hdr] (it needs the boost regardless of the app),
+         * - otherwise the profile assigned to the app (an app assigned [Hdr] always uses it).
          */
         fun select(hdr: HdrMode, assigned: ColorProfile, game: Boolean = false): ColorProfile = when {
-            game -> Game
+            game || assigned == Game -> Game
             hdr != HdrMode.Sdr -> Hdr
-            else -> assigned.takeUnless { it == Hdr || it == Game } ?: Standard
+            else -> assigned
         }
     }
 }

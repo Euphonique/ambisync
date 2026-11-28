@@ -17,14 +17,15 @@ class ProfilesTest {
         assertEquals(ColorProfile.Game, ColorProfile.select(HdrMode.Sdr, ColorProfile.Standard, game = true))
         assertEquals(ColorProfile.Game, ColorProfile.select(HdrMode.Hdr10, ColorProfile.Standard, game = true))
         assertEquals(0f, ColorProfile.Game.defaults().smoothingMs)
-        assertEquals(ColorProfile.Standard, ColorProfile.select(HdrMode.Sdr, ColorProfile.Game), "Game is never assigned without a console")
+        assertEquals(ColorProfile.Game, ColorProfile.select(HdrMode.Sdr, ColorProfile.Game), "app assigned Game")
+        assertEquals(ColorProfile.Game, ColorProfile.select(HdrMode.Hdr10, ColorProfile.Game), "Game wins over HDR")
     }
 
     @Test
     fun `sdr content uses the assigned profile`() {
         assertEquals(ColorProfile.Standard, ColorProfile.select(HdrMode.Sdr, ColorProfile.Standard))
         assertEquals(ColorProfile.Calm, ColorProfile.select(HdrMode.Sdr, ColorProfile.Calm))
-        assertEquals(ColorProfile.Standard, ColorProfile.select(HdrMode.Sdr, ColorProfile.Hdr), "HDR is never assigned for SDR")
+        assertEquals(ColorProfile.Hdr, ColorProfile.select(HdrMode.Sdr, ColorProfile.Hdr), "app assigned HDR always uses it")
     }
 
     @Test

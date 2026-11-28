@@ -15,8 +15,8 @@ android {
         // Android 8.0: covers practically all Android TV / Google TV devices in use.
         minSdk = 26
         targetSdk = 35
-        versionCode = 20
-        versionName = "1.0.18"
+        versionCode = 28
+        versionName = "1.0.26"
     }
 
     // Release key lives outside the repo; paths/passwords come from ~/.gradle/gradle.properties.

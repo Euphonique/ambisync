@@ -3,6 +3,7 @@ package app.ambisync.ui.color
 import app.ambisync.tr
 import androidx.compose.foundation.background
 import app.ambisync.ui.LocalAutoFocus
+import app.ambisync.ui.scrollbar
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -104,7 +105,7 @@ private fun ColorProfile.explanation(): String = when (this) {
     ColorProfile.Game -> tr("Ohne Glättung, schnellste Reaktion. Automatisch bei Spielkonsolen an HDMI (ohne Sync Box).", "No smoothing, fastest response. Used automatically for game consoles on HDMI (without Sync Box).")
 }
 
-private class AppEntry(val packageName: String, val label: String)
+
 
 /** Options shared by all profiles: colour mode, scene cuts, static overlays. */
 @Composable
@@ -153,28 +154,14 @@ fun ColorScreen(onCalibrate: () -> Unit = {}) {
     val store = remember { ColorStore(context) }
     val activeProfile by SyncController.profile.collectAsState()
     val hdr by SyncController.hdr.collectAsState()
-    var editing by remember { mutableStateOf(activeProfile) }
+    val chosen by SyncController.profileOverride.collectAsState()
+    // The buttons choose the profile in use; the sliders always edit that profile.
+    val editing = chosen ?: activeProfile
     var settings by remember(editing) { mutableStateOf(store.load(editing)) }
-    var appVersion by remember { mutableStateOf(0) }
-    val apps by androidx.compose.runtime.produceState(initialValue = emptyList<AppEntry>()) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { loadAppEntries(context) }
-    }
     val colors by SyncController.colors.collectAsState()
-    ColorContent(store, activeProfile, hdr, editing, { editing = it }, settings, { settings = it }, apps, appVersion, { appVersion++ }, colors, onCalibrate)
+    ColorContent(store, activeProfile, hdr, editing, chosen, { SyncController.setProfileOverride(context, it) }, settings, { settings = it }, colors, onCalibrate)
 }
 
-private fun loadAppEntries(context: android.content.Context): List<AppEntry> {
-        val pm = context.packageManager
-        val rules = app.ambisync.source.SourceRules(context)
-        val intent = android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LEANBACK_LAUNCHER)
-        val launchable = pm.queryIntentActivities(intent, 0).map { it.activityInfo.applicationInfo }
-        val home = rules.homePackages.mapNotNull { runCatching { pm.getApplicationInfo(it, 0) }.getOrNull() }
-        return (home + launchable)
-            .distinctBy { it.packageName }
-            .filter { it.packageName != context.packageName }
-            .map { AppEntry(it.packageName, pm.getApplicationLabel(it).toString()) }
-            .sortedBy { it.label.lowercase() }
-}
 
 @Composable
 private fun ColorContent(
@@ -182,12 +169,10 @@ private fun ColorContent(
     activeProfile: ColorProfile,
     hdr: app.ambisync.core.color.HdrMode,
     editing: ColorProfile,
-    setEditing: (ColorProfile) -> Unit,
+    chosen: ColorProfile?,
+    choose: (ColorProfile?) -> Unit,
     settings: ColorSettings,
     setSettings: (ColorSettings) -> Unit,
-    apps: List<AppEntry>,
-    appVersion: Int,
-    bumpApps: () -> Unit,
     colors: List<app.ambisync.core.color.ChannelColor>,
     onCalibrate: () -> Unit,
 ) {
@@ -212,31 +197,37 @@ private fun ColorContent(
         Text(tr("Farbe", "Colour"), style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onBackground)
         Spacer(Modifier.height(8.dp))
         Text(
-tr("Jedes Profil hat eigene Werte. Mit ◀ ▶ einstellen – beim aktiven Profil siehst du die Wirkung sofort an den Lampen.", "Each profile has its own values. Adjust with ◀ ▶ – for the active profile you see the effect on the lamps right away."),
+tr("Wähle das Profil – die Regler darunter gelten für dieses Profil.", "Choose the profile – the sliders below apply to it."),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(16.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ColorProfile.entries.forEach { profile ->
-                val title = profile.label() + if (profile == activeProfile) tr(" · aktiv", " · active") else ""
-                val mod = if (profile == ColorProfile.entries.first()) Modifier.focusRequester(firstFocus) else Modifier
-                if (profile == editing) {
-                    androidx.tv.material3.Button(onClick = { setEditing(profile) }, modifier = mod) { Text(title) }
+        // One row of buttons: the profile in use (same setting as the quick menu's "Profil" row).
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            (listOf<ColorProfile?>(null) + ColorProfile.entries).forEachIndexed { i, profile ->
+                val label = profile?.label() ?: tr("Automatisch", "Automatic")
+                val mod = if (i == 0) Modifier.focusRequester(firstFocus) else Modifier
+                if (profile == chosen) {
+                    androidx.tv.material3.Button(onClick = { choose(profile) }, modifier = mod) { Text(label) }
                 } else {
-                    OutlinedButton(onClick = { setEditing(profile) }, modifier = mod) { Text(title) }
+                    OutlinedButton(onClick = { choose(profile) }, modifier = mod) { Text(label) }
                 }
             }
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            editing.explanation() + if (hdr != app.ambisync.core.color.HdrMode.Sdr) tr(" Gerade läuft HDR.", " HDR is playing right now.") else "",
+            (if (chosen == null) tr("Automatisch – gerade: ${activeProfile.label()}. ", "Automatic – currently: ${activeProfile.label()}. ") else "") +
+                editing.explanation() + if (hdr != app.ambisync.core.color.HdrMode.Sdr) tr(" Gerade läuft HDR.", " HDR is playing right now.") else "",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+            val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+            LazyColumn(
+                Modifier.weight(1f).scrollbar(listState, MaterialTheme.colorScheme.onSurfaceVariant).padding(end = 14.dp),
+                state = listState,
+                verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
                 items(settingsList, key = { it.title }) { item ->
                     SettingRow(
                         item = item,
@@ -268,31 +259,6 @@ tr("Jedes Profil hat eigene Werte. Mit ◀ ▶ einstellen – beim aktiven Profi
                     OutlinedButton(onClick = { store.reset(editing); update(editing.defaults()) }) {
                         Text(tr("„${editing.label()}“ zurücksetzen", "Reset “${editing.label()}”"))
                     }
-                }
-                item(key = "apps-header") {
-                    Spacer(Modifier.height(24.dp))
-                    Text(tr("Profil je App", "Profile per app"), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        tr("Gilt ohne HDR. Mit OK zwischen „Standard“ und „Ruhig“ wechseln.", "Applies without HDR. Press OK to switch between “Standard” and “Calm”."),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                }
-                items(apps, key = { it.packageName }) { app ->
-                    appVersion.let { }
-                    val current = store.appProfile(app.packageName)
-                    ListItem(
-                        selected = false,
-                        onClick = {
-                            val next = if (current == ColorProfile.Calm) ColorProfile.Standard else ColorProfile.Calm
-                            store.setAppProfile(app.packageName, next)
-                            bumpApps()
-                        },
-                        headlineContent = { Text(app.label) },
-                        trailingContent = { Text(current.label()) },
-                    )
                 }
             }
         }

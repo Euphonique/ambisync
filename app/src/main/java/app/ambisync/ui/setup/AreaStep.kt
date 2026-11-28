@@ -1,6 +1,7 @@
 package app.ambisync.ui.setup
 
 import app.ambisync.tr
+import app.ambisync.ui.scrollbar
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.heightIn
@@ -112,11 +113,14 @@ fun AreaStep(
         } else {
             // Focus the current selection (or the first card), never silently another area.
             val focusIndex = s.areas.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
+            val listState = rememberLazyListState(initialFirstVisibleItemIndex = focusIndex)
             LazyColumn(
-                state = rememberLazyListState(initialFirstVisibleItemIndex = focusIndex),
+                state = listState,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(vertical = 4.dp),
-                modifier = listModifier.widthIn(max = 640.dp),
+                modifier = listModifier.widthIn(max = 654.dp)
+                    .scrollbar(listState, MaterialTheme.colorScheme.onSurfaceVariant)
+                    .padding(end = 14.dp),
             ) {
                 itemsIndexed(s.areas) { i, area ->
                     AreaCard(
