@@ -136,7 +136,7 @@ fun StatusScreen() {
             Spacer(Modifier.height(20.dp))
             if (light == LightState.Off) {
                 Button(onClick = { refocus = true; SyncService.start(context) }, modifier = Modifier.focusRequester(primaryFocus)) {
-                    Text(tr("Lichtsync starten", "Start light sync"))
+                    Text(tr("AmbiSync starten", "Start AmbiSync"))
                 }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -149,11 +149,21 @@ fun StatusScreen() {
                         }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
-                OutlinedButton(onClick = { refocus = true; SyncService.stop(context) }) { Text(tr("Lichtsync beenden", "Stop light sync")) }
             }
             Spacer(Modifier.height(16.dp))
             AutoStartToggle()
+            if (light != LightState.Off) {
+                // Rarely needed, so below the everyday controls: "Aus" above only pauses the sync.
+                androidx.tv.material3.ListItem(
+                    selected = false,
+                    onClick = { refocus = true; SyncService.stop(context) },
+                    headlineContent = { Text(tr("Dienst beenden", "Stop service")) },
+                    supportingContent = {
+                        Text(tr("Stoppt AmbiSync komplett, auch die Erkennung und die Fernbedienungstaste.", "Stops AmbiSync completely, including detection and the remote key."))
+                    },
+                    modifier = Modifier.width(360.dp),
+                )
+            }
             Spacer(Modifier.height(16.dp))
             Text(tr("Protokoll", "Log"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground)
             Spacer(Modifier.height(8.dp))
@@ -247,7 +257,8 @@ private fun describe(state: CaptureState): String = when (state) {
 }
 
 private fun describe(state: LightState): String = when (state) {
-    LightState.Off -> tr("Lichtsync ist aus", "Light sync is off")
+    LightState.Off -> tr("AmbiSync ist aus", "AmbiSync is off")
+    LightState.Ready -> tr("AmbiSync läuft – synchronisiert, sobald eine Quelle läuft", "AmbiSync is running – syncs as soon as a source plays")
     LightState.NotConfigured -> tr("Bridge oder Bereich nicht eingerichtet", "Bridge or area not set up")
     is LightState.Idle -> "${state.situation.title()} – ${state.action.label()}"
     LightState.Starting -> tr("Verbinde mit Hue Bridge …", "Connecting to Hue Bridge …")

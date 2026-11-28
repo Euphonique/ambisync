@@ -435,7 +435,8 @@ class QuickPanel(private val service: AccessibilityService) {
     }
 
     private fun statusText(state: LightState, source: Source?): String = when (state) {
-        LightState.Off -> tr("Lichtsync ist aus", "Light sync is off")
+        LightState.Off -> tr("AmbiSync ist aus", "AmbiSync is off")
+        LightState.Ready -> tr("Bereit", "Ready")
         LightState.NotConfigured -> tr("Nicht eingerichtet", "Not set up")
         is LightState.Idle -> tr("Pausiert", "Paused")
         LightState.Starting -> tr("Startet …", "Starting …")

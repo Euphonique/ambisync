@@ -38,7 +38,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private fun KeyAction.explanation() = when (this) {
-    KeyAction.ToggleSync -> tr("Schaltet den Lichtsync überall ein und aus – auch in Plex oder auf HDMI.", "Switches the light sync on and off everywhere – also in Plex or on HDMI.")
+    KeyAction.ToggleSync -> tr("Schaltet AmbiSync überall ein und aus – auch in Plex oder auf HDMI.", "Switches AmbiSync on and off everywhere – also in Plex or on HDMI.")
     KeyAction.QuickMenu -> tr("Öffnet von rechts ein Schnellmenü mit Sync, Helligkeit, Farbintensität und mehr – auch während der Wiedergabe.", "Opens a quick menu from the right with sync, brightness, colour intensity and more – also during playback.")
 }
 

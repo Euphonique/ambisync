@@ -39,6 +39,9 @@ import kotlin.concurrent.thread
 
 sealed interface LightState {
     data object Off : LightState
+
+    /** Service running, nothing decided yet (e.g. started while AmbiSync itself is in front). */
+    data object Ready : LightState
     data object NotConfigured : LightState
     data class Idle(val situation: Situation, val action: LightAction) : LightState
     data object Starting : LightState
@@ -158,6 +161,7 @@ object SyncController {
     @Synchronized
     fun start(context: Context) {
         if (runner != null) return
+        _state.value = LightState.Ready
         _profileOverride.value = context.getSharedPreferences("sync", Context.MODE_PRIVATE)
             .getString("profile_override", null)?.let { runCatching { ColorProfile.valueOf(it) }.getOrNull() }
         baseSettings = ColorStore(context).load(_profile.value)
@@ -184,6 +188,22 @@ object SyncController {
     }
 
     /** Sets and persists the manual override (survives service restarts). */
+    @Volatile private var workerThread: Thread? = null
+
+    /**
+     * Re-check the source right away instead of waiting for the next poll. Called by the key
+     * service when another window comes to the front; checks again shortly after, because the
+     * usage stats and TV input sessions can lag a few hundred milliseconds behind the window.
+     */
+    fun poke() {
+        val t = workerThread ?: return
+        java.util.concurrent.locks.LockSupport.unpark(t)
+        pokeHandler.removeCallbacksAndMessages(null)
+        pokeHandler.postDelayed({ workerThread?.let { java.util.concurrent.locks.LockSupport.unpark(it) } }, 250)
+    }
+
+    private val pokeHandler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+
     fun setOverride(context: Context, value: Override) {
         context.getSharedPreferences("sync", Context.MODE_PRIVATE).edit().putString("override", value.name).apply()
         _override.value = value
@@ -213,6 +233,18 @@ object SyncController {
         /** Last action applied while idle; decides whether the stored snapshot is still the "before" state. */
         private var lastIdleAction: LightAction? = null
 
+        /** App for which the DRM notice was already shown (once per app until another app is used). */
+        private var drmNoticeFor: String? = null
+
+        private fun showDrmNotice(packageName: String) {
+            if (drmNoticeFor == packageName || !app.ambisync.data.AppPrefs(context).drmNotice) return
+            drmNoticeFor = packageName
+            app.ambisync.quick.NoticeOverlay.show(
+                context,
+                tr("Video DRM geschützt. Ambilight nicht möglich.", "Video is DRM protected. Ambilight not possible."),
+            )
+        }
+
         /** AmbiSync's own UI is in front and the lights hold the last picture. */
         private var holdingForOwnApp = false
 
@@ -221,6 +253,7 @@ object SyncController {
 
         fun start() {
             worker = thread(name = "ambisync-controller") { loop() }
+            workerThread = worker
         }
 
         fun stop() {
@@ -249,12 +282,25 @@ object SyncController {
                     }
                     lastBeat = System.currentTimeMillis()
                     // Nothing to do while the TV is off: poll less often.
-                    Thread.sleep(if (_source.value == Source.Standby) STANDBY_LOOP_MS else LOOP_MS)
+                    // Sleep until the next poll, or until poke() wakes us (window change from the key service).
+                    java.util.concurrent.locks.LockSupport.parkNanos(
+                        (if (_source.value == Source.Standby) STANDBY_LOOP_MS else LOOP_MS) * 1_000_000L,
+                    )
+                    if (Thread.interrupted()) throw InterruptedException()
                 }
             } catch (_: InterruptedException) {
             } finally {
                 detector.close()
+                val wasStreaming = target is Target.Own || own != null
                 stopOwn()
+                // Service stopped ("Dienst beenden"): give the lights back as they were before the
+                // sync. Not for the Sync Box: stopping AmbiSync must not end the HDMI ambilight.
+                if (wasStreaming && target != Target.SyncBox) {
+                    Thread.interrupted() // clear a pending interrupt so the restore can wait for the bridge
+                    runCatching { performIdleAction(LightAction.Restore) }
+                    hueStore.snapshot = null
+                    Log.i(TAG, "Service stopped: lights restored")
+                }
             }
         }
 
@@ -316,8 +362,14 @@ object SyncController {
 
             // Playing app, but the capture has been black for a while: DRM-protected video (secure layer).
             val session = own
-            _protectedContent.value = session != null && target == Target.Own(false) && source is Source.App &&
+            val protectedNow = session != null && target == Target.Own(false) && source is Source.App &&
                 playback == Playback.Playing && session.blackForMs() > 8_000
+            if (protectedNow && !_protectedContent.value && source is Source.App) showDrmNotice(source.packageName)
+            if (source is Source.App && source.packageName != drmNoticeFor && !protectedNow) {
+                // Another app (not just another episode): the notice may appear again later.
+                if (source.packageName != context.packageName) drmNoticeFor = null
+            }
+            _protectedContent.value = protectedNow
 
             // Keep the chosen state healthy.
             val t = target

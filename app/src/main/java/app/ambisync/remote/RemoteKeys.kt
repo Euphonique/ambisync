@@ -79,14 +79,14 @@ object RemoteKeys {
         if (SyncController.state.value == LightState.Off) {
             SyncController.setOverride(context, Override.Auto)
             SyncService.start(context)
-            return tr("Lichtsync an", "Light sync on")
+            return tr("AmbiSync an", "AmbiSync on")
         }
         return if (SyncController.override.value == Override.Off) {
             SyncController.setOverride(context, Override.Auto)
-            tr("Lichtsync an", "Light sync on")
+            tr("AmbiSync an", "AmbiSync on")
         } else {
             SyncController.setOverride(context, Override.Off)
-            tr("Lichtsync aus", "Light sync off")
+            tr("AmbiSync aus", "AmbiSync off")
         }
     }
 

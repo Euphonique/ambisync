@@ -68,7 +68,7 @@ class SyncService : Service() {
         val manager = getSystemService(NotificationManager::class.java)
         if (manager.getNotificationChannel(CHANNEL_ID) == null) {
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, tr("Lichtsync", "Light sync"), NotificationManager.IMPORTANCE_LOW),
+                NotificationChannel(CHANNEL_ID, "AmbiSync", NotificationManager.IMPORTANCE_LOW),
             )
         }
         return NotificationCompat.Builder(this, CHANNEL_ID)

@@ -2,5 +2,5 @@
 <resources>
     <string name="app_name">AmbiSync</string>
     <string name="remote_service_label">AmbiSync remote key</string>
-    <string name="remote_service_description">Switches the light sync on and off and opens the quick menu with a remote control key. Does not read any screen content.</string>
+    <string name="remote_service_description">Switches AmbiSync on and off and opens the quick menu with a remote control key. Does not read any screen content.</string>
 </resources>

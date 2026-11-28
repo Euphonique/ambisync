@@ -129,10 +129,11 @@ object Policy {
 
 /**
  * Debounces [Policy] decisions: a new target is only committed after it was desired continuously
- * for [debounceMs] (switching apps briefly passes through the launcher, for example).
+ * for [debounceMs] (short detours, e.g. an app briefly passing through a non-synced screen).
+ * 0.7 s is enough since the home screen is synchronised by default and no longer causes switches.
  * The first decision, manual override changes and standby take effect immediately.
  */
-class Orchestrator(private val debounceMs: Long = 2_000) {
+class Orchestrator(private val debounceMs: Long = 700) {
     var target: Target? = null
         private set
 

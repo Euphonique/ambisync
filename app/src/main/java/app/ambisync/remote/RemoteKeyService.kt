@@ -5,7 +5,6 @@ import android.accessibilityservice.AccessibilityService
 import android.util.Log
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
-import android.widget.Toast
 import app.ambisync.quick.QuickPanel
 import app.ambisync.service.SyncService
 
@@ -19,6 +18,7 @@ class RemoteKeyService : AccessibilityService() {
     override fun onServiceConnected() {
         RemoteKeys.load(this)
         panel = QuickPanel(this).also { it.prewarm() }
+        app.ambisync.quick.NoticeOverlay.instance = app.ambisync.quick.NoticeOverlay(this)
         // The system binds this service early after boot; use that as an additional autostart path.
         SyncService.startIfEnabled(this)
     }
@@ -53,7 +53,7 @@ class RemoteKeyService : AccessibilityService() {
                         Log.w("AmbiSync", "Toggle failed", e)
                         tr("AmbiSync: Umschalten fehlgeschlagen", "AmbiSync: toggling failed")
                     }
-                    Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+                    app.ambisync.quick.NoticeOverlay.show(this, message)
                 }
                 KeyAction.QuickMenu -> try {
                     quick?.show() ?: Log.w("AmbiSync", "Quick panel not ready")
@@ -65,12 +65,19 @@ class RemoteKeyService : AccessibilityService() {
         return true
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        // Another window came to the front: let the controller re-check the source immediately.
+        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && event.packageName != packageName) {
+            app.ambisync.sync.SyncController.poke()
+        }
+    }
 
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
         panel?.dispose()
+        app.ambisync.quick.NoticeOverlay.instance?.dispose()
+        app.ambisync.quick.NoticeOverlay.instance = null
         super.onDestroy()
     }
 }

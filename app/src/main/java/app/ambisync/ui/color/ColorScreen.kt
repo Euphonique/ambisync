@@ -295,27 +295,6 @@ tr("Jedes Profil hat eigene Werte. Mit ◀ ▶ einstellen – beim aktiven Profi
                     )
                 }
             }
-            Column(Modifier.width(140.dp)) {
-                Text(tr("Lampen jetzt", "Lamps now"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground)
-                Spacer(Modifier.height(8.dp))
-                if (colors.isEmpty()) {
-                    Text(tr("Sync läuft gerade nicht", "Sync is not running"), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    colors.chunked(3).forEach { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            row.forEach { c ->
-                                Box(
-                                    Modifier
-                                        .size(40.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(Color(c.color.r, c.color.g, c.color.b)),
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                    }
-                }
-            }
         }
     }
 }

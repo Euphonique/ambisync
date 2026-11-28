@@ -15,10 +15,15 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean("auto_start", true)
         set(value) = prefs.edit().putBoolean("auto_start", value).apply()
 
-    /** True while the user wants the sync service running (false after "Lichtsync beenden"). */
+    /** True while the user wants the sync service running (false after "Dienst beenden"). */
     var syncEnabled: Boolean
         get() = prefs.getBoolean("sync_enabled", true)
         set(value) = prefs.edit().putBoolean("sync_enabled", value).apply()
+
+    /** Show a short notice when a playing app only delivers black frames (DRM). */
+    var drmNotice: Boolean
+        get() = prefs.getBoolean("drm_notice", true)
+        set(value) = prefs.edit().putBoolean("drm_notice", value).apply()
 
     /** Whether an automatic start (boot, update, key service) should happen now. */
     fun shouldAutoStart() = setupDone && autoStart && syncEnabled

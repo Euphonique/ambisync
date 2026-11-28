@@ -139,6 +139,19 @@ fun BehaviorScreen() {
                             modifier = Modifier.focusRequester(listFocus.getValue(entry)),
                         )
                     }
+                    item(key = "drm") {
+                        val prefs = remember { app.ambisync.data.AppPrefs(context) }
+                        var drm by remember { mutableStateOf(prefs.drmNotice) }
+                        ListItem(
+                            selected = false,
+                            onClick = { drm = !drm; prefs.drmNotice = drm },
+                            headlineContent = { Text(tr("Hinweis bei geschützten Inhalten", "Notice for protected content")) },
+                            supportingContent = {
+                                Text(tr("Kurze Meldung, wenn eine App (z. B. Apple TV) wegen DRM nur Schwarz liefert", "Short notice when an app (e.g. Apple TV) only delivers black because of DRM"))
+                            },
+                            trailingContent = { androidx.tv.material3.Switch(checked = drm, onCheckedChange = null) },
+                        )
+                    }
                 }
             }
 

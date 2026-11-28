@@ -189,7 +189,7 @@ private fun Rail(
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                if (light == LightState.Off) tr("Lichtsync aus", "Light sync off") else if (active) tr("Synchronisiert", "Syncing") else tr("Bereit", "Ready"),
+                if (light == LightState.Off) tr("AmbiSync aus", "AmbiSync off") else if (active) tr("Synchronisiert", "Syncing") else tr("Bereit", "Ready"),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
