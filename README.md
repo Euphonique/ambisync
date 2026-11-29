@@ -1,7 +1,6 @@
 # AmbiSync
 
-<img width="1254" height="1254" alt="Ambisync Neon-TV-Icon" src="https://github.com/user-attachments/assets/3b7247db-c3b9-4847-99a6-e8eb2199a15a" />
-
+<img width="640" height="360" alt="Ambisync Logo" src="https://github.com/user-attachments/assets/c4d93023-9ef5-483a-ad39-71735940e5fa" />
 
 Hue-Lichtsync als eigenständige Android-TV-App.
 ## Module
