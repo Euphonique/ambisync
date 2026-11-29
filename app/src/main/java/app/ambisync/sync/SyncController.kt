@@ -563,8 +563,14 @@ object SyncController {
                     stopOwn()
                     val syncBox = syncBoxStore.load()
                     try {
-                        syncBox!!.client().setSyncActive(true)
-                        publish(LightState.SyncBox(syncBox.name))
+                        try {
+                            syncBox!!.client().setSyncActive(true)
+                        } catch (e: Exception) {
+                            // New IP from the router? Find the box again by its id and retry once.
+                            if (!app.ambisync.net.DeviceLocator.relocateSyncBox(context)) throw e
+                            syncBoxStore.load()!!.client().setSyncActive(true)
+                        }
+                        publish(LightState.SyncBox(syncBox!!.name))
                     } catch (e: Exception) {
                         Log.w(TAG, "Sync Box not reachable, falling back to own capture", e)
                         syncBoxDownUntil = System.currentTimeMillis() + 60_000
@@ -705,6 +711,8 @@ object SyncController {
                 publish(LightState.Error(e.message ?: e.javaClass.simpleName))
                 ownRetryAt = System.currentTimeMillis() + ownBackoffMs
                 ownBackoffMs = (ownBackoffMs * 2).coerceAtMost(30_000L)
+                // The bridge may have got a new IP from the router: find it again by its id.
+                if (app.ambisync.net.DeviceLocator.relocateBridge(context)) ownRetryAt = 0L
             }
         }
 

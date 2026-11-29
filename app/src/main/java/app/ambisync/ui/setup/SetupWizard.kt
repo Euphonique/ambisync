@@ -149,8 +149,10 @@ private fun StepContent(
     // Steps with their own action (e.g. "Verbinden") gate the "Weiter" button.
     var canProceed by remember(step) { mutableStateOf(step !in setOf(SetupStep.Adb, SetupStep.Bridge, SetupStep.Area)) }
     var nextHasFocus by remember { mutableStateOf(false) }
+    /** Bumped when a step finished its own action (e.g. Sync Box paired): focus "Weiter" again. */
+    var focusNext by remember { mutableStateOf(0) }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
-    LaunchedEffect(step, canProceed) {
+    LaunchedEffect(step, canProceed, focusNext) {
         // Retry until the button really has the focus: when the wizard is opened from the main
         // screen, the old screen is torn down after the first request and takes the focus with it.
         if (!canProceed) return@LaunchedEffect
@@ -202,7 +204,7 @@ private fun StepContent(
             }
             if (step == SetupStep.Bridge) {
                 Spacer(Modifier.height(24.dp))
-                BridgeStep(onPairedChanged = { canProceed = it })
+                BridgeStep(onPairedChanged = { canProceed = it }, inWizard = true)
             }
             if (step == SetupStep.Area) {
                 Spacer(Modifier.height(20.dp))
@@ -210,7 +212,7 @@ private fun StepContent(
             }
             if (step == SetupStep.SyncBox) {
                 Spacer(Modifier.height(24.dp))
-                SyncBoxStep()
+                SyncBoxStep(onPaired = { focusNext++ })
             }
             if (step == SetupStep.Remote) {
                 Spacer(Modifier.height(20.dp))

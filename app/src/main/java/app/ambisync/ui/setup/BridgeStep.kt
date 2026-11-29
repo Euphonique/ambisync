@@ -44,6 +44,7 @@ private class Candidate(val client: HueBridgeClient, val info: BridgeInfo)
 private sealed interface BridgeUi {
     data object Searching : BridgeUi
     data object NotFound : BridgeUi
+    data class Checking(val ip: String) : BridgeUi
     data class Found(val candidates: List<Candidate>, val selected: Int = 0) : BridgeUi
     data class WaitingForLink(val candidate: Candidate, val secondsLeft: Int, val others: List<Candidate>) : BridgeUi
     data class Paired(val bridge: PairedBridge) : BridgeUi
@@ -55,7 +56,7 @@ private sealed interface BridgeUi {
  * press the link button), then show the result.
  */
 @Composable
-fun BridgeStep(onPairedChanged: (Boolean) -> Unit) {
+fun BridgeStep(onPairedChanged: (Boolean) -> Unit, inWizard: Boolean = false) {
     val context = LocalContext.current
     val store = remember { HueStore(context) }
     val scope = rememberCoroutineScope()
@@ -114,11 +115,25 @@ fun BridgeStep(onPairedChanged: (Boolean) -> Unit) {
         }
     }
 
+    fun checkIp(ip: String) {
+        job?.cancel()
+        ui = BridgeUi.Checking(ip)
+        job = scope.launch {
+            val candidate = withContext(Dispatchers.IO) { runCatching { HueBridgeClient(ip).let { Candidate(it, it.info()) } }.getOrNull() }
+            ui = if (candidate != null) BridgeUi.Found(listOf(candidate))
+            else BridgeUi.Failed(tr("Unter $ip antwortet keine Hue Bridge.", "No Hue Bridge answers at $ip."), emptyList())
+        }
+    }
+
     LaunchedEffect(Unit) {
         if (ui is BridgeUi.Paired) onPairedChanged(true) else search()
     }
     val autoFocus = LocalAutoFocus.current
-    LaunchedEffect(ui::class) { if (autoFocus) runCatching { actionFocus.requestFocus() } }
+    // In the wizard the "Weiter" button takes the focus once paired (onPairedChanged(true) enables it);
+    // focusing "Neu koppeln" there would make one OK too many start a new pairing.
+    LaunchedEffect(ui::class) { if (autoFocus && !(ui is BridgeUi.Paired && inWizard)) runCatching { actionFocus.requestFocus() } }
+    var confirmRepair by remember { mutableStateOf(false) }
+    LaunchedEffect(confirmRepair) { if (confirmRepair) { delay(4_000); confirmRepair = false } }
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.widthIn(max = 680.dp)) {
         // One action button for all states at a fixed place in the tree, so it keeps the focus
@@ -132,6 +147,11 @@ fun BridgeStep(onPairedChanged: (Boolean) -> Unit) {
             BridgeUi.NotFound -> {
                 Status(tr("Keine Hue Bridge gefunden. Ist der Fernseher im selben Netzwerk wie die Bridge?", "No Hue Bridge found. Is the TV in the same network as the bridge?"), error = true)
                 tr("Erneut suchen", "Search again") to { search() }
+            }
+
+            is BridgeUi.Checking -> {
+                Status(tr("Prüfe ${s.ip} …", "Checking ${s.ip} …"))
+                null
             }
 
             is BridgeUi.Found -> {
@@ -163,7 +183,8 @@ fun BridgeStep(onPairedChanged: (Boolean) -> Unit) {
 
             is BridgeUi.Paired -> {
                 Status(tr("✓ Verbunden mit „${s.bridge.name}“ (${s.bridge.ip})", "✓ Connected to “${s.bridge.name}” (${s.bridge.ip})"), ok = true)
-                tr("Neu koppeln", "Pair again") to { store.clear(); search() }
+                if (confirmRepair) tr("Wirklich neu koppeln? OK drücken", "Really pair again? Press OK") to { confirmRepair = false; store.clear(); search() }
+                else tr("Neu koppeln", "Pair again") to { confirmRepair = true }
             }
 
             is BridgeUi.Failed -> {
@@ -173,6 +194,27 @@ fun BridgeStep(onPairedChanged: (Boolean) -> Unit) {
         }
         if (action != null) {
             Button(onClick = action.second, modifier = Modifier.focusRequester(actionFocus)) { Text(action.first) }
+        }
+        val paired = (ui as? BridgeUi.Paired)?.bridge
+        if (paired != null && !inWizard) {
+            ManualIp(
+                tr("IP-Adresse der Bridge geändert? Neue Adresse eingeben – ohne neue Kopplung:", "Bridge IP address changed? Enter the new address – no new pairing needed:"),
+                button = tr("IP ändern", "Change IP"),
+            ) { ip ->
+                scope.launch {
+                    val ok = withContext(Dispatchers.IO) {
+                        runCatching { HueBridgeClient(ip, paired.certSha256.ifEmpty { null }).info().id == paired.id }.getOrDefault(false)
+                    }
+                    ui = if (ok) BridgeUi.Paired(paired.copy(ip = ip).also { store.save(it) })
+                    else BridgeUi.Failed(tr("Unter $ip antwortet nicht die gekoppelte Bridge „${paired.name}“.", "The paired bridge “${paired.name}” does not answer at $ip."), emptyList())
+                    if (!ok) { delay(4_000); ui = BridgeUi.Paired(paired) }
+                }
+            }
+        }
+        if (ui is BridgeUi.NotFound || (ui as? BridgeUi.Failed)?.candidates?.isEmpty() == true && store.load() == null) {
+            ManualIp(
+                tr("Oder die IP-Adresse der Bridge eingeben (Hue-App → Einstellungen → Bridges → ⓘ):", "Or enter the bridge's IP address (Hue app → Settings → Bridges → ⓘ):"),
+            ) { checkIp(it) }
         }
     }
 }
