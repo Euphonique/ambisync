@@ -83,6 +83,26 @@ class ColorEngineTest {
     }
 
     @Test
+    fun `dark bluish colours are not boosted into a visible blue`() {
+        // Near-black with a blue tint, as in dark film scenes (linear light).
+        val darkBlue = floatArrayOf(0.002f, 0.003f, 0.012f)
+        val hdr = neutral.copy(saturation = 1.4f)
+        val out = ColorEngine.adjust(darkBlue, hdr)
+        val plain = Srgb.fromLinear(0.0032f) // roughly its luminance as neutral grey
+        // Blue must stay close to the other channels instead of dominating.
+        assertTrue(out.b - out.r < 0.08f, "blue tint too strong: $out")
+        assertTrue(out.b < plain + 0.1f)
+    }
+
+    @Test
+    fun `bright colours keep their full saturation boost`() {
+        val bright = floatArrayOf(0.4f, 0.2f, 0.2f)
+        val boosted = ColorEngine.adjust(bright, neutral.copy(saturation = 1.4f))
+        val plain = ColorEngine.adjust(bright, neutral)
+        assertTrue(boosted.r - boosted.g > plain.r - plain.g + 0.02f)
+    }
+
+    @Test
     fun `minimum brightness lifts black`() {
         val c = ColorEngine.adjust(floatArrayOf(0f, 0f, 0f), neutral.copy(minBrightness = 0.1f))
         assertRgb(Rgb(0.1f, 0.1f, 0.1f), c, 0.001f)

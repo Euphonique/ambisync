@@ -14,6 +14,11 @@ class ColorEngine(
     settings: ColorSettings = ColorSettings(),
 ) {
     @Volatile var settings: ColorSettings = settings
+
+    /** Role per channel id; channels not listed are [ChannelRole.Ambilight]. */
+    @Volatile var roles: Map<Int, ChannelRole> = emptyMap()
+
+    @Volatile var room: RoomLightSettings = RoomLightSettings()
     private val channels = channels.toList()
     private val letterbox = LetterboxDetector(settings.blackLevel)
     private val cuts = SceneCutDetector()
@@ -39,13 +44,28 @@ class ColorEngine(
             cachedRegions = ZoneMapper.regions(channels, area, s)
             cachedKey = key
         }
-        return channels.map { ch ->
-            val rect = cachedRegions.getValue(ch.id)
+        val roles = roles
+        // Room lights share one whole-picture colour, computed only if needed.
+        val roomColor by lazy {
             val linear = when (s.colorMode) {
-                ColorMode.Average -> averageLinear(frame, rect, mask)
-                ColorMode.Vivid -> vividLinear(frame, rect, mask)
+                ColorMode.Average -> averageLinear(frame, area, mask)
+                ColorMode.Vivid -> vividLinear(frame, area, mask)
             }
-            ChannelColor(ch.id, adjust(linear, s))
+            adjust(linear, s.copy(brightness = s.brightness * room.brightness))
+        }
+        return channels.map { ch ->
+            when (roles[ch.id] ?: ChannelRole.Ambilight) {
+                ChannelRole.Off -> ChannelColor(ch.id, Rgb.BLACK)
+                ChannelRole.Room -> ChannelColor(ch.id, roomColor)
+                ChannelRole.Ambilight -> {
+                    val rect = cachedRegions.getValue(ch.id)
+                    val linear = when (s.colorMode) {
+                        ColorMode.Average -> averageLinear(frame, rect, mask)
+                        ColorMode.Vivid -> vividLinear(frame, rect, mask)
+                    }
+                    ChannelColor(ch.id, adjust(linear, s))
+                }
+            }
         }
     }
 
@@ -155,15 +175,31 @@ class ColorEngine(
         private const val HUE_BINS = 12
         private const val VIVID_MIN_WEIGHT = 0.02f
 
+        /** Linear luminance from which saturation boost and colour are applied fully (≈ sRGB 0.19). */
+        private const val DARK_FULL = 0.03f
+
+        /** Linear luminance below which colours are mostly neutralised (≈ sRGB 0.05). */
+        private const val DARK_NONE = 0.003f
+
+        /** Share of the colour that very dark pixels keep. */
+        private const val DARK_MIN_CHROMA = 0.3f
+
         /** Saturation, brightness and gamma in linear light; returns gamma-encoded sRGB. */
         fun adjust(linear: FloatArray, s: ColorSettings): Rgb {
             var r = linear[0]
             var g = linear[1]
             var b = linear[2]
             val lum = 0.2126f * r + 0.7152f * g + 0.0722f * b
-            r = lum + (r - lum) * s.saturation
-            g = lum + (g - lum) * s.saturation
-            b = lum + (b - lum) * s.saturation
+            // Dark scenes: films often have bluish blacks. Boosting their saturation (HDR profile)
+            // and showing them on lamps turns near-black into a clearly visible blue. So in the dark
+            // there is no saturation boost and the remaining tint is pulled towards grey.
+            val t = ((lum - DARK_NONE) / (DARK_FULL - DARK_NONE)).coerceIn(0f, 1f)
+            val k = t * t * (3 - 2 * t) // smoothstep
+            val saturation = 1f + (s.saturation - 1f) * k
+            val chroma = saturation * (DARK_MIN_CHROMA + (1f - DARK_MIN_CHROMA) * k)
+            r = lum + (r - lum) * chroma
+            g = lum + (g - lum) * chroma
+            b = lum + (b - lum) * chroma
             // Oversaturation can push a component above 1: scale down instead of clipping hue.
             val max = maxOf(r, g, b)
             if (max > 1f) {

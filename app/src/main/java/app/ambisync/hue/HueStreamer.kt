@@ -30,6 +30,8 @@ class HueStreamer(
     private val rateHz: Int = 50,
     /** White balance per channel from the calibration, applied right before sending. */
     private val gains: () -> Map<Int, app.ambisync.core.color.ChannelGains> = { emptyMap() },
+    /** Last-minute changes to the colours (e.g. briefly highlighting one lamp in the settings). */
+    private val transform: (List<ChannelColor>) -> List<ChannelColor> = { it },
     private val onColors: (List<ChannelColor>) -> Unit = {},
 ) {
     @Volatile private var running = false
@@ -74,7 +76,8 @@ class HueStreamer(
                 last = now
                 if (colors.isNotEmpty()) {
                     val g = gains()
-                    val out = if (g.isEmpty()) colors else colors.map { c -> g[c.channelId]?.let { ChannelColor(c.channelId, it.apply(c.color)) } ?: c }
+                    val gained = if (g.isEmpty()) colors else colors.map { c -> g[c.channelId]?.let { ChannelColor(c.channelId, it.apply(c.color)) } ?: c }
+                    val out = transform(gained)
                     val packet = HueStreamPacket.encode(areaId, sequence++ and 0xFF, out)
                     transport?.send(packet, 0, packet.size)
                     onColors(colors)

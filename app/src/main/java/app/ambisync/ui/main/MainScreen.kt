@@ -51,6 +51,7 @@ import app.ambisync.ui.status.StatusScreen
 enum class Section(val title: String) {
     Status("Status"),
     Sources(tr("Quellen", "Sources")),
+    Area(tr("Bereich", "Area")),
     Behavior(tr("Verhalten", "Behaviour")),
     Color(tr("Farbe", "Colour")),
     Remote(tr("Fernbedienung", "Remote control")),
@@ -146,6 +147,7 @@ fun MainScreen(
                 when (shown) {
                     Section.Status -> StatusScreen()
                     Section.Sources -> SourcesScreen()
+                    Section.Area -> app.ambisync.ui.area.AreaScreen()
                     Section.Behavior -> BehaviorScreen()
                     Section.Color -> ColorScreen(onCalibrate)
                     Section.Remote -> RemoteScreen()
@@ -194,7 +196,7 @@ private fun Rail(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(12.dp))
         Section.entries.forEach { s ->
             val isSelected = s == selected
             ListItem(

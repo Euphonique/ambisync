@@ -66,6 +66,17 @@ class HueLights(private val bridge: PairedBridge) {
         }.sortedWith(compareBy({ it.groupName ?: "" }, { it.name }))
     }
 
+    /**
+     * Lets the lamp behind an entertainment service blink ("identify"), without streaming.
+     * Used to show which lamp a channel is when the area is not being streamed to.
+     */
+    fun identify(entertainmentServiceId: String) {
+        val device = JSONObject(get("/clip/v2/resource/entertainment/$entertainmentServiceId"))
+            .getJSONArray("data").getJSONObject(0).optJSONObject("owner")?.optString("rid")
+            ?.takeIf { it.isNotEmpty() } ?: return
+        put("/clip/v2/resource/device/$device", """{"identify":{"action":"identify"}}""")
+    }
+
     fun recallScene(sceneId: String) {
         put("/clip/v2/resource/scene/$sceneId", """{"recall":{"action":"active"}}""")
     }

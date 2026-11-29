@@ -61,6 +61,11 @@ fun AreaStep(
     onSelectionChanged: (Boolean) -> Unit,
     /** Height of the area list; the wizard limits it, the devices page lets it fill the pane. */
     listModifier: Modifier = Modifier.heightIn(max = 250.dp),
+    sketchHeight: androidx.compose.ui.unit.Dp = 60.dp,
+    /** If set, OK opens the area (main menu) instead of selecting it right away (wizard). */
+    onOpen: ((EntertainmentArea) -> Unit)? = null,
+    /** Focus this area's card once loaded (e.g. when coming back from its page). */
+    focusAreaId: String? = null,
 ) {
     val context = LocalContext.current
     val store = remember { HueStore(context) }
@@ -90,7 +95,7 @@ fun AreaStep(
     LaunchedEffect(ui) {
         if (ui !is AreaUi.Loading) {
             withFrameNanos { }
-            if (autoFocus) runCatching { firstFocus.requestFocus() }
+            if (autoFocus || focusAreaId != null) runCatching { firstFocus.requestFocus() }
         }
     }
 
@@ -112,7 +117,7 @@ fun AreaStep(
             }
         } else {
             // Focus the current selection (or the first card), never silently another area.
-            val focusIndex = s.areas.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
+            val focusIndex = s.areas.indexOfFirst { it.id == (focusAreaId ?: selectedId) }.coerceAtLeast(0)
             val listState = rememberLazyListState(initialFirstVisibleItemIndex = focusIndex)
             LazyColumn(
                 state = listState,
@@ -124,13 +129,18 @@ fun AreaStep(
             ) {
                 itemsIndexed(s.areas) { i, area ->
                     AreaCard(
+                        sketchHeight = sketchHeight,
                         area = area,
                         selected = area.id == selectedId,
                         onClick = {
-                            selectedId = area.id
-                            store.areaId = area.id
-                            store.areaName = area.name
-                            onSelectionChanged(true)
+                            if (onOpen != null) {
+                                onOpen(area)
+                            } else {
+                                selectedId = area.id
+                                store.areaId = area.id
+                                store.areaName = area.name
+                                onSelectionChanged(true)
+                            }
                         },
                         modifier = if (i == focusIndex) Modifier.focusRequester(firstFocus) else Modifier,
                     )
@@ -142,15 +152,25 @@ fun AreaStep(
 
 /** One area as a full-width row: lamp sketch on the left, name and details next to it. */
 @Composable
-private fun AreaCard(area: EntertainmentArea, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
+private fun AreaCard(area: EntertainmentArea, selected: Boolean, onClick: () -> Unit, modifier: Modifier, sketchHeight: androidx.compose.ui.unit.Dp) {
     val accent = MaterialTheme.colorScheme.primary
     Card(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
         border = if (selected) CardDefaults.border(border = Border(androidx.compose.foundation.BorderStroke(2.dp, accent))) else CardDefaults.border(),
+        scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 1f),
+        // No grey card background (used nowhere else in the app); focus shows as border and scale.
+        colors = CardDefaults.colors(
+            containerColor = androidx.compose.ui.graphics.Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            focusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+            focusedContentColor = MaterialTheme.colorScheme.onSurface,
+            pressedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+            pressedContentColor = MaterialTheme.colorScheme.onSurface,
+        ),
     ) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            PositionSketch(area, accent)
+            AreaSketch(area.channels, height = sketchHeight)
             Spacer(Modifier.width(20.dp))
             Column(Modifier.weight(1f)) {
                 Text(area.name, style = MaterialTheme.typography.titleMedium)
@@ -165,26 +185,6 @@ private fun AreaCard(area: EntertainmentArea, selected: Boolean, onClick: () -> 
     }
 }
 
-/** Front view: the screen as a rectangle, channels as dots at (x, z). */
-@Composable
-private fun PositionSketch(area: EntertainmentArea, accent: Color) {
-    val outline = MaterialTheme.colorScheme.onSurfaceVariant
-    Canvas(Modifier.size(144.dp, 81.dp)) {
-        val tvW = size.width * 0.6f
-        val tvH = size.height * 0.6f
-        drawRect(
-            outline,
-            topLeft = Offset((size.width - tvW) / 2, (size.height - tvH) / 2),
-            size = Size(tvW, tvH),
-            style = Stroke(width = 2f),
-        )
-        area.channels.forEach { ch ->
-            val x = ((ch.x.coerceIn(-1.0, 1.0) + 1) / 2 * size.width).toFloat()
-            val y = ((1 - ch.z.coerceIn(-1.0, 1.0)) / 2 * size.height).toFloat()
-            drawCircle(accent, radius = 6f, center = Offset(x, y))
-        }
-    }
-}
 
 /** "1 Lampe · 7 Kanäle" with correct singular/plural in both languages. */
 private fun countText(lights: Int, channels: Int): String {

@@ -7,6 +7,9 @@ import kotlin.math.exp
  * Works in sRGB space, which looks even to the eye for fades. Thread-safe.
  */
 class ColorSmoother(@Volatile var timeConstantMs: Float = 100f) {
+    /** Channels with their own (usually slower) time constant, e.g. room lights. */
+    @Volatile var perChannelMs: Map<Int, Float> = emptyMap()
+
     private val targets = HashMap<Int, Rgb>()
     private val current = LinkedHashMap<Int, Rgb>()
 
@@ -15,17 +18,19 @@ class ColorSmoother(@Volatile var timeConstantMs: Float = 100f) {
         colors.forEach { targets[it.channelId] = it.color }
     }
 
-    /** Jump to the targets immediately (scene cut). */
+    /** Jump to the targets immediately (scene cut). Channels with their own time constant keep fading. */
     @Synchronized
     fun snap() {
-        current.clear()
-        current.putAll(targets)
+        val own = perChannelMs
+        for ((id, target) in targets) if (id !in own) current[id] = target
     }
 
     @Synchronized
     fun step(dtMs: Float): List<ChannelColor> {
-        val alpha = if (timeConstantMs <= 0f) 1f else (1 - exp(-dtMs / timeConstantMs)).coerceIn(0f, 1f)
+        val own = perChannelMs
+        val defaultAlpha = alphaFor(timeConstantMs, dtMs)
         for ((id, target) in targets) {
+            val alpha = own[id]?.let { alphaFor(it, dtMs) } ?: defaultAlpha
             val c = current[id]
             current[id] = if (c == null) target else Rgb(
                 c.r + (target.r - c.r) * alpha,
@@ -35,4 +40,7 @@ class ColorSmoother(@Volatile var timeConstantMs: Float = 100f) {
         }
         return current.map { (id, rgb) -> ChannelColor(id, rgb) }
     }
+
+    private fun alphaFor(timeConstantMs: Float, dtMs: Float): Float =
+        if (timeConstantMs <= 0f) 1f else (1 - exp(-dtMs / timeConstantMs)).coerceIn(0f, 1f)
 }

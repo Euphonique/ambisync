@@ -58,6 +58,7 @@ sealed interface LightState {
 object SyncController {
     private const val TAG = "AmbiSync"
     private const val LOOP_MS = 500L
+    private const val AREA_CHECK_MS = 10_000L
     private const val STANDBY_LOOP_MS = 2_000L
 
     private val _state = MutableStateFlow<LightState>(LightState.Off)
@@ -108,6 +109,47 @@ object SyncController {
     private val _protectedContent = MutableStateFlow(false)
     /** The app plays but the capture stays black for a while: probably DRM-protected video. */
     val protectedContent: StateFlow<Boolean> = _protectedContent.asStateFlow()
+
+    /** Bumped when lamp roles or room light settings change, so a running session reloads them. */
+    @Volatile var lampConfigVersion = 0
+        private set
+
+    fun onLampConfigChanged() {
+        lampConfigVersion++
+    }
+
+    @Volatile private var highlight: Pair<Int, Long>? = null
+
+    /** Lets one channel light up white for a moment, so the user sees which lamp is meant. */
+    fun highlightChannel(channelId: Int) {
+        highlight = channelId to (System.nanoTime() + 700_000_000L)
+    }
+
+    /** Applies [highlightChannel] to outgoing colours. */
+    private val highlightTransform: (List<ChannelColor>) -> List<ChannelColor> = { colors ->
+        val h = highlight
+        if (h == null || System.nanoTime() > h.second) colors
+        else colors.map { c -> if (c.channelId == h.first) ChannelColor(c.channelId, app.ambisync.core.color.Rgb(1f, 1f, 1f)) else c }
+    }
+
+    /**
+     * Area whose settings page is open but which is not the area in use. While AmbiSync is in
+     * front, its lamps get a short preview stream, so focusing a channel can light up exactly
+     * that lamp (also single segments of a gradient strip).
+     */
+    @Volatile private var previewArea: EntertainmentArea? = null
+
+    private val _previewing = MutableStateFlow<String?>(null)
+    /** Id of the area currently streamed for the preview (null = none). */
+    val previewing: StateFlow<String?> = _previewing.asStateFlow()
+
+    fun setPreviewArea(area: EntertainmentArea?) {
+        previewArea = area
+        poke()
+    }
+
+    /** Last frame of the sync, so a session restarted after the preview can hold the same picture. */
+    @Volatile private var lastHeld: app.ambisync.core.capture.Frame? = null
 
     /** White balance per channel of the active area; updated live by the calibration screen. */
     @Volatile var gains: Map<Int, app.ambisync.core.color.ChannelGains> = emptyMap()
@@ -227,6 +269,7 @@ object SyncController {
         private var syncBoxDownUntil = 0L
         private var lastSyncBoxCheck = 0L
         private var lastHdrCheck = 0L
+        private var lastAreaCheck = 0L
         private val colorStore = ColorStore(context)
         private val nightStore = app.ambisync.data.NightStore(context)
 
@@ -250,6 +293,12 @@ object SyncController {
 
         /** The current target was decided while calibrating (the held picture would be a test colour). */
         private var targetFromCalibration = false
+
+        private var preview: PreviewSession? = null
+        /** Area the sync streamed to before the preview took over, to hand over cleanly afterwards. */
+        private var beforePreview: EntertainmentArea? = null
+        /** Preview that could not be started (not retried every tick). */
+        private var previewFailedFor: String? = null
 
         fun start() {
             worker = thread(name = "ambisync-controller") { loop() }
@@ -291,7 +340,9 @@ object SyncController {
             } catch (_: InterruptedException) {
             } finally {
                 detector.close()
-                val wasStreaming = target is Target.Own || own != null
+                val wasStreaming = target is Target.Own || own != null || preview != null
+                Thread.interrupted()
+                runCatching { endPreview(null) }
                 stopOwn()
                 // Service stopped ("Dienst beenden"): give the lights back as they were before the
                 // sync. Not for the Sync Box: stopping AmbiSync must not end the HDMI ambilight.
@@ -338,6 +389,9 @@ object SyncController {
             // opening the settings during a film does not make the lights jump. (Calibration is
             // excluded: it forces the sync on; after it the normal rules apply again.)
             val ownApp = source is Source.App && source.packageName == context.packageName && !_calibrating.value
+            // Preview no longer wanted (page closed, area now in use, AmbiSync left): end it before
+            // anything else touches the lights.
+            if (preview != null && (!ownApp || previewArea?.id.let { it == null || it == hueStore.areaId })) endPreview(target)
             if (ownApp && !targetFromCalibration) {
                 val t = target
                 if (t is Target.Own && !holdingForOwnApp) {
@@ -375,9 +429,30 @@ object SyncController {
 
             // Keep the chosen state healthy.
             val t = target
+            // Settings page of another area open: preview stream on its lamps instead of the sync.
+            val wanted = previewArea?.takeIf { ownApp && it.id != hueStore.areaId && t != Target.SyncBox }
+            if (wanted == null) previewFailedFor = null
+            if (wanted != null && wanted.id != previewFailedFor) {
+                if (preview?.area?.id != wanted.id) startPreview(wanted)
+                return
+            }
+            if (preview != null) endPreview(t)
             // Area changed (settings or quick menu) while syncing: hand the lights over cleanly.
             own?.let { session -> if (hueStore.areaId != session.area.id) switchArea(session.area.id, session.area.lightIds) }
             if (t is Target.Own) {
+                // The bridge can end streaming by itself (e.g. the area is opened in the Hue app):
+                // the DTLS connection stays up, but the lamps go back to normal. Restart then.
+                val session = own
+                if (session?.isRunning == true && now - lastAreaCheck > AREA_CHECK_MS) {
+                    lastAreaCheck = now
+                    val status = runCatching {
+                        session.bridge.client().entertainmentAreas(session.bridge.appKey).firstOrNull { it.id == session.area.id }?.status
+                    }.getOrNull()
+                    if (status != null && status != "active") {
+                        Log.w(TAG, "Bridge ended streaming of ${session.area.name} (status $status): restarting")
+                        stopOwn()
+                    }
+                }
                 if (own?.isRunning != true && now >= ownRetryAt) startOwnSafely(t.frozen || holdingForOwnApp)
                 // A Sync Box may start syncing by itself when its HDMI input becomes active.
                 if (syncBox != null && now - lastSyncBoxCheck > 5_000) {
@@ -573,6 +648,7 @@ object SyncController {
                     it.start()
                 }
                 own = session
+                Log.i(TAG, "Streaming to ${area.name} (${area.lightIds.size} lights, ${area.channels.size} channels)")
                 ownBackoffMs = 2_000L
                 publishStreaming(session)
             } catch (e: Exception) {
@@ -599,6 +675,66 @@ object SyncController {
             error("unreachable")
         }
 
+        private fun startPreview(area: EntertainmentArea) {
+            preview?.let { finishPreview(it, emptySet()) }
+            preview = null
+            _previewing.value = null
+            val bridge = hueStore.load() ?: return
+            own?.let { session ->
+                beforePreview = session.area
+                stopOwn()
+                waitUntilReleased(bridge, session.area.id)
+            }
+            val snapshot = runCatching { HueLights(bridge).snapshot(area.lightIds) }.getOrNull()
+            try {
+                val session = PreviewSession(context, bridge, area, snapshot)
+                session.start()
+                preview = session
+                _previewing.value = area.id
+                Log.i(TAG, "Preview of ${area.name} started")
+            } catch (e: Exception) {
+                Log.w(TAG, "Preview of ${area.name} failed", e)
+                previewFailedFor = area.id
+                snapshot?.let { runCatching { HueLights(bridge).restore(it) } }
+            }
+        }
+
+        /** Ends the preview; [t] = current target (null: service stops). */
+        private fun endPreview(t: Target?) {
+            val session = preview ?: return
+            preview = null
+            _previewing.value = null
+            val loaded = loadArea(session.bridge)
+            // Load before stopping: the area list is needed right after, and every ms counts.
+            val before = beforePreview
+            beforePreview = null
+            val switching = before != null && hueStore.areaId != before.id
+            session.stop()
+            // Same area as before: resume the sync at once, so shared lamps (e.g. a strip in both
+            // areas) hardly fall back to their normal state in between. The other lamps of the
+            // preview area are restored afterwards.
+            if (t is Target.Own && !switching) startOwnSafely(t.frozen || holdingForOwnApp)
+            val resumed = if (t is Target.Own) loaded?.lightIds?.toSet() ?: emptySet() else emptySet()
+            restoreAfterPreview(session, resumed)
+            if (switching) switchArea(before!!.id, before.lightIds)
+            Log.i(TAG, "Preview of ${session.area.name} ended")
+        }
+
+        private fun finishPreview(session: PreviewSession, keep: Set<String>) {
+            session.stop()
+            restoreAfterPreview(session, keep)
+        }
+
+        private fun restoreAfterPreview(session: PreviewSession, keep: Set<String>) {
+            val snapshot = session.snapshot ?: return
+            val restore = org.json.JSONObject()
+            snapshot.keys().forEach { id -> if (id !in keep) restore.put(id, snapshot.getJSONObject(id)) }
+            if (restore.length() == 0) return
+            waitUntilReleased(session.bridge, session.area.id)
+            runCatching { HueLights(session.bridge).restore(restore) }
+                .onFailure { Log.w(TAG, "Restoring lights after the preview failed", it) }
+        }
+
         private fun stopOwn() {
             own?.stop()
             own = null
@@ -606,8 +742,36 @@ object SyncController {
         }
     }
 
+    /** Dim light on all lamps of an area, so [highlightChannel] can show one of them. */
+    private class PreviewSession(
+        private val context: Context,
+        val bridge: PairedBridge,
+        val area: EntertainmentArea,
+        /** State of the lamps before the preview. */
+        val snapshot: org.json.JSONObject?,
+    ) {
+        private var streamer: HueStreamer? = null
+
+        fun start() {
+            val roles = app.ambisync.data.LampRoleStore(context).roles(area.id, area.channels)
+            val dim = app.ambisync.core.color.Rgb(0.10f, 0.08f, 0.05f)
+            val black = app.ambisync.core.color.Rgb(0f, 0f, 0f)
+            val smoother = ColorSmoother(150f)
+            smoother.setTargets(area.channels.map { ch ->
+                ChannelColor(ch.id, if (roles[ch.id] == app.ambisync.core.color.ChannelRole.Off) black else dim)
+            })
+            smoother.snap()
+            streamer = HueStreamer(bridge, area.id, smoother, transform = highlightTransform).also { it.start() }
+        }
+
+        fun stop() {
+            streamer?.stop()
+            streamer = null
+        }
+    }
+
     /** Capture + colour engine + Hue streaming for one area. */
-    private class OwnSession(private val context: Context, private val bridge: PairedBridge, val area: EntertainmentArea) {
+    private class OwnSession(private val context: Context, val bridge: PairedBridge, val area: EntertainmentArea) {
         private var streamer: HueStreamer? = null
         private var listener: CaptureEngine.FrameListener? = null
         private var lastUiUpdate = 0L
@@ -621,6 +785,7 @@ object SyncController {
         /** Copy of the last processed frame, re-evaluated while frozen when the settings change. */
         private var held: app.ambisync.core.capture.Frame? = null
         private var heldVersion = -1
+        private var heldLampVersion = -1
 
         fun blackForMs(): Long = blackSince.let { if (it == 0L) 0L else System.currentTimeMillis() - it }
 
@@ -644,9 +809,35 @@ object SyncController {
             val engine = ColorEngine(area.channels, settings)
             val smoother = ColorSmoother(settings.smoothingMs)
             gains = app.ambisync.data.CalibrationStore(context).load(area.id)
-            val s = HueStreamer(bridge, area.id, smoother, gains = { gains }) { colors ->
+            val lampStore = app.ambisync.data.LampRoleStore(context)
+            var lampVersion = -1
+            fun applyLampConfig() {
+                if (lampVersion == lampConfigVersion) return
+                lampVersion = lampConfigVersion
+                val roles = lampStore.roles(area.id, area.channels)
+                val room = lampStore.room
+                engine.roles = roles
+                engine.room = room
+                smoother.perChannelMs = roles.filterValues { it == app.ambisync.core.color.ChannelRole.Room }.mapValues { room.smoothingMs }
+            }
+            applyLampConfig()
+            // Restarted while holding (e.g. after the preview or a bridge restart): show the last
+            // picture right away. Without colours nothing would be sent, and the bridge ends the
+            // stream after ~10 s without packets (lamps fall back to their normal state).
+            // Nothing held yet (e.g. service started with AmbiSync in front): just sync live.
+            if (frozen && lastHeld == null) frozen = false
+            if (frozen) lastHeld?.let { frame ->
+                held = frame
+                engine.settings = settings
+                smoother.setTargets(engine.process(frame))
+                smoother.snap()
+                heldVersion = settingsVersion
+                heldLampVersion = lampConfigVersion
+            }
+            val s = HueStreamer(bridge, area.id, smoother, gains = { gains }, transform = highlightTransform) { colors ->
+                if (lampVersion != lampConfigVersion) synchronized(engine) { applyLampConfig() }
                 // While holding a picture, apply changed settings (quick menu, colour page) to it live.
-                if (frozen && heldVersion != settingsVersion) {
+                if (frozen && (heldVersion != settingsVersion || heldLampVersion != lampConfigVersion)) {
                     synchronized(engine) {
                         held?.let { frame ->
                             engine.settings = settings
@@ -654,6 +845,7 @@ object SyncController {
                             smoother.setTargets(engine.process(frame))
                         }
                         heldVersion = settingsVersion
+                        heldLampVersion = lampConfigVersion
                     }
                 }
                 val now = System.nanoTime()
@@ -677,6 +869,7 @@ object SyncController {
                     val copy = held?.takeIf { it.pixels.size == frame.pixels.size }?.pixels ?: ByteArray(frame.pixels.size)
                     System.arraycopy(frame.pixels, 0, copy, 0, copy.size)
                     held = app.ambisync.core.capture.Frame(frame.width, frame.height, frame.timestampNanos, copy)
+                    lastHeld = held
                     heldVersion = settingsVersion
                 }
             }

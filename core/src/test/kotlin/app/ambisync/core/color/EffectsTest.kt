@@ -106,6 +106,45 @@ class EffectsTest {
         assertTrue(without[0] > 0.1f, "white logo raises red without the mask")
     }
 
+    // --- Channel roles ---
+
+    @Test
+    fun `room lights take the dimmed whole-picture colour, off stays dark`() {
+        val left = ChannelPosition(0, -1.0, 0.8, 0.0)
+        val ceiling = ChannelPosition(1, 0.0, 0.0, 1.0)
+        val lamp = ChannelPosition(2, 0.5, 0.0, 0.0)
+        val engine = ColorEngine(listOf(left, ceiling, lamp), ColorSettings(saturation = 1f, sceneCuts = false, ignoreStaticOverlays = false))
+        engine.roles = mapOf(1 to ChannelRole.Room, 2 to ChannelRole.Off)
+        engine.room = RoomLightSettings(brightness = 0.5f)
+        // Left half red, right half blue: the left lamp is red, the room light a dimmed mix.
+        val colors = engine.process(frame(160, 90) { x, _ -> if (x < 80) RED else BLUE }).associate { it.channelId to it.color }
+        assertTrue(colors.getValue(0).r > 0.9f && colors.getValue(0).b < 0.1f)
+        val room = colors.getValue(1)
+        assertTrue(room.r > 0.2f && room.b > 0.2f, "mix of both halves: $room")
+        assertTrue(room.r < 0.8f, "dimmed: $room")
+        assertEquals(Rgb.BLACK, colors.getValue(2))
+    }
+
+    @Test
+    fun `role suggestion uses ceiling height and distance to the TV`() {
+        assertEquals(ChannelRole.Ambilight, ChannelRole.suggest(ChannelPosition(0, -0.4, 0.8, 0.2)), "strip behind the TV")
+        assertEquals(ChannelRole.Room, ChannelRole.suggest(ChannelPosition(1, 0.0, 0.5, 0.9)), "ceiling")
+        assertEquals(ChannelRole.Room, ChannelRole.suggest(ChannelPosition(2, 0.8, -0.5, 0.0)), "back of the room")
+    }
+
+    @Test
+    fun `room channels are not snapped on cuts and fade slower`() {
+        val s = ColorSmoother(timeConstantMs = 100f)
+        s.perChannelMs = mapOf(1 to 1_500f)
+        s.setTargets(listOf(ChannelColor(0, Rgb.BLACK), ChannelColor(1, Rgb.BLACK)))
+        s.step(20f)
+        s.setTargets(listOf(ChannelColor(0, Rgb(1f, 1f, 1f)), ChannelColor(1, Rgb(1f, 1f, 1f))))
+        s.snap()
+        val out = s.step(20f).associate { it.channelId to it.color.r }
+        assertEquals(1f, out.getValue(0), 0.001f)
+        assertTrue(out.getValue(1) < 0.05f, "room light fades slowly: ${out.getValue(1)}")
+    }
+
     // --- Calibration gains ---
 
     @Test

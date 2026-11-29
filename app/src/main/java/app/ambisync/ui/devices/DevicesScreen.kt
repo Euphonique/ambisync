@@ -32,11 +32,10 @@ import androidx.tv.material3.Text
 import app.ambisync.hue.HueStore
 import app.ambisync.syncbox.SyncBoxStore
 import app.ambisync.ui.setup.AdbStep
-import app.ambisync.ui.setup.AreaStep
 import app.ambisync.ui.setup.BridgeStep
 import app.ambisync.ui.setup.SyncBoxStep
 
-private enum class Device(val title: String) { Bridge("Hue Bridge"), Area(tr("Entertainment-Bereich", "Entertainment area")), SyncBox("Hue Sync Box"), Adb("Debugging (ADB)") }
+private enum class Device(val title: String) { Bridge("Hue Bridge"), SyncBox("Hue Sync Box"), Adb("Debugging (ADB)") }
 
 /** Devices overview; the detail pane reuses the setup wizard steps. */
 @Composable
@@ -58,7 +57,6 @@ fun DevicesScreen() {
         version.let { }
         return when (device) {
             Device.Bridge -> HueStore(context).bridgeSummary() ?: tr("nicht gekoppelt", "not paired")
-            Device.Area -> HueStore(context).areaName ?: tr("nicht gewählt", "not selected")
             Device.SyncBox -> SyncBoxStore(context).summary() ?: tr("nicht gekoppelt (optional)", "not paired (optional)")
             Device.Adb -> tr("Verbindung zum Fernseher prüfen", "Check connection to the TV")
         }
@@ -88,7 +86,6 @@ fun DevicesScreen() {
                   androidx.compose.runtime.CompositionLocalProvider(LocalAutoFocus provides (autoFocus || detailFocus)) {
                     when (selected) {
                         Device.Bridge -> BridgeStep(onPairedChanged = { version++ })
-                        Device.Area -> AreaStep(onSelectionChanged = { version++ }, listModifier = Modifier.fillMaxHeight())
                         Device.SyncBox -> SyncBoxStep()
                         Device.Adb -> AdbStep(onConnected = { version++ })
                     }

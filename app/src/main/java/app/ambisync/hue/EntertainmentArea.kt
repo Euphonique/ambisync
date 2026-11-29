@@ -15,6 +15,8 @@ data class EntertainmentArea(
     val channels: List<ChannelPosition>,
     /** CLIP v2 ids of the lights in this area. */
     val lightIds: List<String> = emptyList(),
+    /** Channel id → CLIP v2 id of the entertainment service behind it (to find the lamp). */
+    val channelServices: Map<Int, String> = emptyMap(),
 ) {
     companion object {
         fun parseList(json: String): List<EntertainmentArea> {
@@ -31,6 +33,11 @@ data class EntertainmentArea(
                     lightIds = o.optJSONArray("light_services")?.let { ls ->
                         (0 until ls.length()).mapNotNull { ls.optJSONObject(it)?.optString("rid")?.takeIf { id -> id.isNotEmpty() } }
                     } ?: emptyList(),
+                    channelServices = if (channels == null) emptyMap() else (0 until channels.length()).mapNotNull { c ->
+                        val ch = channels.getJSONObject(c)
+                        val rid = ch.optJSONArray("members")?.optJSONObject(0)?.optJSONObject("service")?.optString("rid")
+                        rid?.takeIf { it.isNotEmpty() }?.let { ch.getInt("channel_id") to it }
+                    }.toMap(),
                     channels = if (channels == null) emptyList() else (0 until channels.length()).map { c ->
                         val ch = channels.getJSONObject(c)
                         val pos = ch.optJSONObject("position") ?: JSONObject()
