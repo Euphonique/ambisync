@@ -1,7 +1,9 @@
 # AmbiSync
 
-Hue-Lichtsync als eigenständige Android-TV-App. Projektbrief: [HANDOFF.md](HANDOFF.md).
+<img width="1254" height="1254" alt="Ambisync Neon-TV-Icon" src="https://github.com/user-attachments/assets/3b7247db-c3b9-4847-99a6-e8eb2199a15a" />
 
+
+Hue-Lichtsync als eigenständige Android-TV-App.
 ## Module
 
 | Modul | Inhalt |
