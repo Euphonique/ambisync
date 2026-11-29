@@ -17,7 +17,13 @@ data class EntertainmentArea(
     val lightIds: List<String> = emptyList(),
     /** Channel id → CLIP v2 id of the entertainment service behind it (to find the lamp). */
     val channelServices: Map<Int, String> = emptyMap(),
+    /** Id of the application streaming right now (only while [status] is "active"). */
+    val activeStreamer: String? = null,
 ) {
+    /** All channels at (nearly) the same spot: the area has no real positions (e.g. made by a music app). */
+    val withoutPositions: Boolean
+        get() = channels.size > 1 && channels.map { Math.round(it.x * 20) to Math.round(it.y * 20) to Math.round(it.z * 20) }.distinct().size == 1
+
     companion object {
         fun parseList(json: String): List<EntertainmentArea> {
             val data = JSONObject(json).optJSONArray("data") ?: return emptyList()
@@ -29,6 +35,7 @@ data class EntertainmentArea(
                     name = o.optJSONObject("metadata")?.optString("name").orEmpty().ifEmpty { "Bereich ${i + 1}" },
                     type = o.optString("configuration_type"),
                     status = o.optString("status"),
+                    activeStreamer = o.optJSONObject("active_streamer")?.optString("rid")?.takeIf { it.isNotEmpty() },
                     lightCount = o.optJSONArray("light_services")?.length() ?: 0,
                     lightIds = o.optJSONArray("light_services")?.let { ls ->
                         (0 until ls.length()).mapNotNull { ls.optJSONObject(it)?.optString("rid")?.takeIf { id -> id.isNotEmpty() } }

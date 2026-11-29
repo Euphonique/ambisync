@@ -47,6 +47,8 @@ sealed interface LightState {
     data object Starting : LightState
     data class Streaming(val areaName: String, val channels: Int, val frozen: Boolean) : LightState
     data class SyncBox(val name: String) : LightState
+    /** Another app (e.g. Hue Sync on a PC, a music app) streams to the area: AmbiSync waits. */
+    data class Foreign(val areaName: String) : LightState
     data class Error(val message: String) : LightState
 }
 
@@ -59,6 +61,7 @@ object SyncController {
     private const val TAG = "AmbiSync"
     private const val LOOP_MS = 500L
     private const val AREA_CHECK_MS = 10_000L
+    private const val FOREIGN_CHECK_MS = 5_000L
     private const val STANDBY_LOOP_MS = 2_000L
 
     private val _state = MutableStateFlow<LightState>(LightState.Off)
@@ -249,7 +252,20 @@ object SyncController {
     fun setOverride(context: Context, value: Override) {
         context.getSharedPreferences("sync", Context.MODE_PRIVATE).edit().putString("override", value.name).apply()
         _override.value = value
+        // The user switched the sync explicitly: take the lamps over even from another app.
+        if (value != Override.Off) takeOverRequested = true
+        poke()
     }
+
+    /** Set by an explicit user action: the next start may take the area over from another app. */
+    @Volatile private var takeOverRequested = false
+
+    private val _streamingAreaId = MutableStateFlow<String?>(null)
+    /** Area AmbiSync streams to right now (sync or preview), for the area list. */
+    val streamingAreaId: StateFlow<String?> = _streamingAreaId.asStateFlow()
+
+    /** Another application streams to the area: AmbiSync does not take over by itself. */
+    private class ForeignStreamerException(val area: EntertainmentArea) : Exception("area held by another app")
 
     private class Runner(private val context: Context) {
         @Volatile private var active = true
@@ -270,6 +286,12 @@ object SyncController {
         private var lastSyncBoxCheck = 0L
         private var lastHdrCheck = 0L
         private var lastAreaCheck = 0L
+        /** Another app streams to the area; checked every few seconds, no automatic take-over. */
+        private var foreignBlocked = false
+        private var lastForeignCheck = 0L
+        private val syncPrefs = context.getSharedPreferences("sync", Context.MODE_PRIVATE)
+        /** AmbiSync's own streamer id at the bridge (learned after the first start). */
+        private var ownStreamerId: String? = syncPrefs.getString("streamer_id", null)
         private val colorStore = ColorStore(context)
         private val nightStore = app.ambisync.data.NightStore(context)
 
@@ -445,15 +467,32 @@ object SyncController {
                 val session = own
                 if (session?.isRunning == true && now - lastAreaCheck > AREA_CHECK_MS) {
                     lastAreaCheck = now
-                    val status = runCatching {
-                        session.bridge.client().entertainmentAreas(session.bridge.appKey).firstOrNull { it.id == session.area.id }?.status
+                    val current = runCatching {
+                        session.bridge.client().entertainmentAreas(session.bridge.appKey).firstOrNull { it.id == session.area.id }
                     }.getOrNull()
-                    if (status != null && status != "active") {
-                        Log.w(TAG, "Bridge ended streaming of ${session.area.name} (status $status): restarting")
+                    val ownId = ownStreamerId
+                    if (current != null && current.status != "active") {
+                        Log.w(TAG, "Bridge ended streaming of ${session.area.name} (status ${current.status}): restarting")
                         stopOwn()
+                    } else if (current?.activeStreamer != null && ownId != null && current.activeStreamer != ownId) {
+                        // Another app took the area over: leave it alone, only show it.
+                        Log.w(TAG, "Another app streams to ${session.area.name}: waiting")
+                        stopOwn(release = false)
+                        foreignBlocked = true
+                        lastForeignCheck = now
+                        publish(LightState.Foreign(session.area.name))
                     }
                 }
-                if (own?.isRunning != true && now >= ownRetryAt) startOwnSafely(t.frozen || holdingForOwnApp)
+                if (foreignBlocked && (takeOverRequested || now - lastForeignCheck > FOREIGN_CHECK_MS)) {
+                    lastForeignCheck = now
+                    val bridge = hueStore.load()
+                    val area = bridge?.let { loadArea(it) }
+                    if (takeOverRequested || area == null || area.status != "active" || area.activeStreamer == ownStreamerId) {
+                        Log.i(TAG, "Area free again (or take-over requested): resuming")
+                        foreignBlocked = false
+                    }
+                }
+                if (!foreignBlocked && own?.isRunning != true && now >= ownRetryAt) startOwnSafely(t.frozen || holdingForOwnApp)
                 // A Sync Box may start syncing by itself when its HDMI input becomes active.
                 if (syncBox != null && now - lastSyncBoxCheck > 5_000) {
                     lastSyncBoxCheck = now
@@ -508,6 +547,7 @@ object SyncController {
         }
 
         private fun apply(previous: Target?, newTarget: Target) {
+            foreignBlocked = false
             if (newTarget !is Target.Idle && (previous == null || previous is Target.Idle)) takeSnapshot()
             when (newTarget) {
                 is Target.Own -> {
@@ -552,7 +592,7 @@ object SyncController {
             val bridge = hueStore.load() ?: return
             val area = loadArea(bridge) ?: return
             runCatching { hueStore.snapshot = HueLights(bridge).snapshot(area.lightIds) }
-                .onSuccess { Log.i(TAG, "Snapshot of ${area.lightIds.size} lights taken") }
+                .onSuccess { Log.i(TAG, "Snapshot of ${area.lightIds.size} light(s) taken") }
                 .onFailure { Log.w(TAG, "Snapshot failed", it) }
         }
 
@@ -648,9 +688,17 @@ object SyncController {
                     it.start()
                 }
                 own = session
-                Log.i(TAG, "Streaming to ${area.name} (${area.lightIds.size} lights, ${area.channels.size} channels)")
+                _streamingAreaId.value = area.id
+                takeOverRequested = false
+                learnStreamerId(bridge, area.id)
+                Log.i(TAG, "Streaming to ${area.name} (${area.lightIds.size} light(s), ${area.channels.size} channels)")
                 ownBackoffMs = 2_000L
                 publishStreaming(session)
+            } catch (e: ForeignStreamerException) {
+                Log.w(TAG, "Another app streams to ${e.area.name}: not taking over")
+                foreignBlocked = true
+                lastForeignCheck = System.currentTimeMillis()
+                publish(LightState.Foreign(e.area.name))
             } catch (e: Exception) {
                 Log.w(TAG, "Own streaming failed", e)
                 stopOwn()
@@ -663,16 +711,34 @@ object SyncController {
         private fun publishStreaming(session: OwnSession) =
             publish(LightState.Streaming(session.area.name, session.area.channels.size, session.frozen))
 
-        /** Waits (max. ~6 s) until no other streamer (e.g. the Sync Box) holds the area. */
+        /**
+         * Waits (max. ~6 s) until no other streamer (e.g. the Sync Box handing over) holds the area.
+         * Still held by another app afterwards: [ForeignStreamerException], unless the user asked
+         * to take over. A stale stream of AmbiSync itself is taken over right away.
+         */
         private fun waitUntilAreaFree(bridge: PairedBridge, areaId: String): EntertainmentArea {
             val client = bridge.client()
             repeat(12) {
                 val area = client.entertainmentAreas(bridge.appKey).firstOrNull { it.id == areaId }
                     ?: throw IllegalStateException(tr("Entertainment-Bereich nicht mehr vorhanden", "Entertainment area no longer exists"))
-                if (area.status != "active" || it == 11) return area
+                if (area.status != "active") return area
+                if (ownStreamerId != null && area.activeStreamer == ownStreamerId) return area
+                if (it == 11) {
+                    if (takeOverRequested) return area
+                    throw ForeignStreamerException(area)
+                }
                 Thread.sleep(500)
             }
             error("unreachable")
+        }
+
+        /** Remembers which streamer id the bridge shows for AmbiSync (stable per app key). */
+        private fun learnStreamerId(bridge: PairedBridge, areaId: String) {
+            val id = runCatching { bridge.client().entertainmentAreas(bridge.appKey).firstOrNull { it.id == areaId }?.activeStreamer }.getOrNull()
+            if (id != null && id != ownStreamerId) {
+                ownStreamerId = id
+                syncPrefs.edit().putString("streamer_id", id).apply()
+            }
         }
 
         private fun startPreview(area: EntertainmentArea) {
@@ -685,12 +751,20 @@ object SyncController {
                 stopOwn()
                 waitUntilReleased(bridge, session.area.id)
             }
+            val fresh = runCatching { bridge.client().entertainmentAreas(bridge.appKey).firstOrNull { it.id == area.id } }.getOrNull()
+            if (fresh != null && fresh.status == "active" && fresh.activeStreamer != ownStreamerId) {
+                // Another app (e.g. a music app) streams there: no preview, the page falls back to "identify".
+                Log.i(TAG, "Preview of ${area.name} skipped: another app streams there")
+                previewFailedFor = area.id
+                return
+            }
             val snapshot = runCatching { HueLights(bridge).snapshot(area.lightIds) }.getOrNull()
             try {
                 val session = PreviewSession(context, bridge, area, snapshot)
                 session.start()
                 preview = session
                 _previewing.value = area.id
+                _streamingAreaId.value = area.id
                 Log.i(TAG, "Preview of ${area.name} started")
             } catch (e: Exception) {
                 Log.w(TAG, "Preview of ${area.name} failed", e)
@@ -704,6 +778,7 @@ object SyncController {
             val session = preview ?: return
             preview = null
             _previewing.value = null
+            _streamingAreaId.value = own?.area?.id
             val loaded = loadArea(session.bridge)
             // Load before stopping: the area list is needed right after, and every ms counts.
             val before = beforePreview
@@ -735,9 +810,11 @@ object SyncController {
                 .onFailure { Log.w(TAG, "Restoring lights after the preview failed", it) }
         }
 
-        private fun stopOwn() {
-            own?.stop()
+        /** [release] = false: the area now belongs to another app, do not end its stream. */
+        private fun stopOwn(release: Boolean = true) {
+            own?.stop(release)
             own = null
+            _streamingAreaId.value = _previewing.value
             _colors.value = emptyList()
         }
     }
@@ -815,7 +892,7 @@ object SyncController {
                 if (lampVersion == lampConfigVersion) return
                 lampVersion = lampConfigVersion
                 val roles = lampStore.roles(area.id, area.channels)
-                val room = lampStore.room
+                val room = lampStore.room(area.id)
                 engine.roles = roles
                 engine.room = room
                 smoother.perChannelMs = roles.filterValues { it == app.ambisync.core.color.ChannelRole.Room }.mapValues { room.smoothingMs }
@@ -878,10 +955,10 @@ object SyncController {
             CaptureEngine.start(context)
         }
 
-        fun stop() {
+        fun stop(release: Boolean = true) {
             listener?.let { CaptureEngine.removeListener(it) }
             CaptureEngine.stop()
-            streamer?.stop()
+            streamer?.stop(release)
             streamer = null
         }
     }

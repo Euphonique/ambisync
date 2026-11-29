@@ -59,7 +59,8 @@ private enum class SetupStep(val title: String, val description: String, val opt
     Area(
         tr("Entertainment-Bereich wählen", "Choose entertainment area"),
         tr("Wähle den Entertainment-Bereich, den AmbiSync steuern soll. Die Lampen und ihre Positionen ", "Choose the entertainment area AmbiSync should control. The lights and their positions ") +
-            tr("kommen aus der Hue-App; die Position bestimmt, welcher Bildrand eine Lampe steuert.", "come from the Hue app; the position decides which edge of the picture drives a light."),
+            tr("kommen aus der Hue-App; die Position bestimmt, welcher Bildrand eine Lampe steuert. ", "come from the Hue app; the position decides which edge of the picture drives a light. ") +
+            tr("Deckenlampen laufen automatisch als ruhiges Raumlicht – die Rolle jeder Lampe kannst du später unter „Bereich“ ändern.", "Ceiling lamps automatically run as calm room light – you can change each lamp's role later under “Area”."),
     ),
     SyncBox(
         "Hue Sync Box (optional)",

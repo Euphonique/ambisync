@@ -1,4 +1,4 @@
-package app.ambisync.ui.devices
+package app.ambisync.ui.area
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
@@ -58,11 +58,12 @@ fun ChannelRole.label(): String = when (this) {
 }
 
 /**
- * Roles of the lamps (channels) of the selected entertainment area, with both sketch views.
+ * Page of one entertainment area: use it, both sketch views, room light settings and the role of
+ * each lamp (channel).
  * Focusing a lamp lets it light up briefly while AmbiSync is streaming.
  */
 @Composable
-fun LampsPane(area: app.ambisync.hue.EntertainmentArea, onBack: () -> Unit) {
+fun AreaPage(area: app.ambisync.hue.EntertainmentArea, onBack: () -> Unit) {
     val context = LocalContext.current
     val hueStore = remember { HueStore(context) }
     val store = remember { LampRoleStore(context) }
@@ -71,7 +72,7 @@ fun LampsPane(area: app.ambisync.hue.EntertainmentArea, onBack: () -> Unit) {
     var active by remember { mutableStateOf(hueStore.areaId == area.id) }
     var version by remember { mutableIntStateOf(0) }
     var focused by remember { mutableStateOf<Int?>(null) }
-    var room by remember { mutableStateOf(store.room) }
+    var room by remember { mutableStateOf(store.room(area.id)) }
     val firstFocus = remember { FocusRequester() }
     // The OK that opened this page (or a long press of it) must not select the area right away.
     val openedAt = remember { System.currentTimeMillis() }
@@ -122,6 +123,17 @@ fun LampsPane(area: app.ambisync.hue.EntertainmentArea, onBack: () -> Unit) {
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (area.withoutPositions) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                tr(
+                    "Alle Lampen stehen an derselben Stelle – dieser Bereich hat keine Positionen (z. B. von einer Musik-App angelegt). Für Ambilight die Lampen in der Hue-App platzieren.",
+                    "All lamps are at the same spot – this area has no positions (e.g. created by a music app). For ambilight, place the lamps in the Hue app.",
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
         Spacer(Modifier.height(8.dp))
         // Selecting the area happens here: OK in the area list opens this page.
         ListItem(
@@ -155,12 +167,12 @@ fun LampsPane(area: app.ambisync.hue.EntertainmentArea, onBack: () -> Unit) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Stepper(tr("Raumlicht-Helligkeit", "Room light brightness"), "${(room.brightness * 100).roundToInt()} %") { d ->
                     room = room.copy(brightness = (room.brightness + d * 0.1f).coerceIn(0.1f, 1f))
-                    store.room = room
+                    store.setRoom(area.id, room)
                     changed()
                 }
                 Stepper(tr("Raumlicht-Ruhe", "Room light calmness"), String.format(java.util.Locale.getDefault(), "%.1f s", room.smoothingMs / 1000f)) { d ->
                     room = room.copy(smoothingMs = (room.smoothingMs + d * 500f).coerceIn(500f, 5_000f))
-                    store.room = room
+                    store.setRoom(area.id, room)
                     changed()
                 }
             }

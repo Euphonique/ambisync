@@ -96,14 +96,17 @@ class HueStreamer(
 
     val isRunning get() = running
 
-    /** Blocking: closes DTLS and disables streaming on the bridge. */
-    fun stop() {
+    /**
+     * Blocking: closes DTLS and disables streaming on the bridge. [release] = false keeps the
+     * bridge's streaming state, e.g. when another app has taken the area over meanwhile.
+     */
+    fun stop(release: Boolean = true) {
         running = false
         worker?.interrupt()
         worker?.join(500)
         runCatching { transport?.close() }
         runCatching { socket?.close() }
-        runCatching { bridge.client().setStreaming(bridge.appKey, areaId, false) }
+        if (release) runCatching { bridge.client().setStreaming(bridge.appKey, areaId, false) }
     }
 
     private fun hexToBytes(hex: String) = ByteArray(hex.length / 2) { i -> hex.substring(i * 2, i * 2 + 2).toInt(16).toByte() }

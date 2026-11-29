@@ -268,6 +268,7 @@ private fun describe(state: LightState): String = when (state) {
         tr("AmbiSync synchronisiert · ${state.areaName} · ${state.channels} Kanäle", "AmbiSync is syncing · ${state.areaName} · ${state.channels} channels")
     }
     is LightState.SyncBox -> tr("Sync Box synchronisiert (HDMI)", "Sync Box is syncing (HDMI)")
+    is LightState.Foreign -> tr("Eine andere App steuert gerade die Lampen · ${state.areaName} – AmbiSync übernimmt erst danach (oder wenn du im Schnellmenü den Modus wechselst)", "Another app is controlling the lamps · ${state.areaName} – AmbiSync takes over afterwards (or when you change the mode in the quick menu)")
     is LightState.Error -> tr("Fehler: ${state.message}", "Error: ${state.message}")
 }
 

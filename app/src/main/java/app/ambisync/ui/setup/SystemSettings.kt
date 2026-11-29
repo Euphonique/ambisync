@@ -12,6 +12,10 @@ object SystemSettings {
     fun developerOptionsEnabled(context: Context): Boolean =
         Settings.Global.getInt(context.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1
 
+    /** "USB debugging" (adbd) switched on; says nothing about the network port. */
+    fun usbDebuggingEnabled(context: Context): Boolean =
+        Settings.Global.getInt(context.contentResolver, Settings.Global.ADB_ENABLED, 0) == 1
+
     /** Opens a settings page; falls back to the main settings if the device does not have it. */
     fun open(context: Context, action: String) {
         val intent = Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

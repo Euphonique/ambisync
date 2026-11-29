@@ -24,7 +24,6 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import app.ambisync.hue.HueStore
 import app.ambisync.tr
-import app.ambisync.ui.devices.LampsPane
 import app.ambisync.ui.setup.AreaStep
 
 /**
@@ -38,7 +37,7 @@ fun AreaScreen() {
     var version by remember { mutableIntStateOf(0) }
 
     opened?.let { area ->
-        LampsPane(area, onBack = { opened = null; returnTo = area.id; version++ })
+        AreaPage(area, onBack = { opened = null; returnTo = area.id; version++ })
         return
     }
 

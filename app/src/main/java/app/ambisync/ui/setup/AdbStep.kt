@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
-import androidx.tv.material3.OutlinedButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,7 +36,14 @@ private sealed interface AdbCheck {
     data class Failed(val reason: AdbSelfException.Reason, val message: String) : AdbCheck
 }
 
-/** Connects to the device's own adbd once, which triggers the authorization dialog. */
+/** Where the user is on the way to a working ADB connection (drives the checklist). */
+private enum class AdbStage { Unlock, Enable, Allow, Done }
+
+/**
+ * Connects to the device's own adbd once, which triggers the authorization dialog.
+ * If network debugging is off, a checklist guides through the three manual steps with one
+ * button that always does the next thing; each step is ticked off as soon as the app sees it done.
+ */
 @Composable
 fun AdbStep(onConnected: () -> Unit) {
     val context = LocalContext.current
@@ -46,21 +52,22 @@ fun AdbStep(onConnected: () -> Unit) {
     val buttonFocus = remember { FocusRequester() }
 
     fun connect() {
-                check = AdbCheck.Running
-                scope.launch {
-                    check = withContext(Dispatchers.IO) {
-                        try {
-                            // Generous read timeout: the user has to confirm the dialog.
-                            AdbSelfClient(context).connect(socketTimeoutMs = 120_000).use { dadb ->
-                                AdbCheck.Ok(dadb.shell("getprop ro.product.model").output.trim())
-                            }
-                        } catch (e: Exception) {
-                            val error = AdbSelfException.from(e)
-                            AdbCheck.Failed(error.reason, error.message ?: "")
-                        }
+        if (check == AdbCheck.Running) return
+        check = AdbCheck.Running
+        scope.launch {
+            check = withContext(Dispatchers.IO) {
+                try {
+                    // The user has to confirm the dialog; a declined prompt is never answered by adbd.
+                    AdbSelfClient(context).connect(socketTimeoutMs = 60_000).use { dadb ->
+                        AdbCheck.Ok(dadb.shell("getprop ro.product.model").output.trim())
                     }
-                    if (check is AdbCheck.Ok) onConnected()
+                } catch (e: Exception) {
+                    val error = AdbSelfException.from(e)
+                    AdbCheck.Failed(error.reason, error.message ?: "")
                 }
+            }
+            if (check is AdbCheck.Ok) onConnected()
+        }
     }
 
     val autoFocus = LocalAutoFocus.current
@@ -70,64 +77,79 @@ fun AdbStep(onConnected: () -> Unit) {
         if (AdbSelfClient(context).hasKey()) connect()
     }
 
-    // Network debugging still off: check every few seconds (also catches the return from the
-    // settings) and connect as soon as the port opens; the authorisation prompt then appears.
+    // Network debugging still off: re-check every few seconds and right after returning from the
+    // settings; connect as soon as the port opens (the authorisation prompt then appears).
     val disabled = (check as? AdbCheck.Failed)?.reason == AdbSelfException.Reason.Disabled
     var devOptions by remember { mutableStateOf(SystemSettings.developerOptionsEnabled(context)) }
-    LaunchedEffect(disabled) {
+    var usbDebugging by remember { mutableStateOf(SystemSettings.usbDebuggingEnabled(context)) }
+    var recheck by remember { mutableStateOf(0) }
+    val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) recheck++
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(disabled, recheck) {
         while (disabled) {
-            kotlinx.coroutines.delay(3_000)
             devOptions = SystemSettings.developerOptionsEnabled(context)
+            usbDebugging = SystemSettings.usbDebuggingEnabled(context)
             if (withContext(Dispatchers.IO) { SystemSettings.adbPortOpen() }) {
                 connect()
                 break
             }
+            kotlinx.coroutines.delay(3_000)
         }
     }
 
+    val stage = when {
+        check is AdbCheck.Ok -> AdbStage.Done
+        !disabled -> AdbStage.Allow
+        !devOptions -> AdbStage.Unlock
+        else -> AdbStage.Enable
+    }
     Column {
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Button(
-                // Not disabled while running (a disabled button loses the focus); repeated clicks are ignored.
-                onClick = { if (check != AdbCheck.Running) connect() },
-                modifier = Modifier.focusRequester(buttonFocus),
-            ) {
-                Text(if (check is AdbCheck.Failed) tr("Erneut versuchen", "Try again") else tr("Verbinden", "Connect"))
-            }
-            if (disabled) {
-                OutlinedButton(onClick = {
-                    SystemSettings.open(
-                        context,
-                        if (devOptions) android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS
-                        else android.provider.Settings.ACTION_DEVICE_INFO_SETTINGS,
-                    )
-                }) {
-                    Text(if (devOptions) tr("Entwickleroptionen öffnen", "Open developer options") else tr("Geräteinfo öffnen", "Open device info"))
+        if (disabled || (check is AdbCheck.Failed) || check == AdbCheck.Running) {
+            Checklist(stage, usbDebugging)
+            Spacer(Modifier.height(16.dp))
+        }
+        // One button that always does the next step (same composable, only the label changes).
+        Button(
+            onClick = {
+                when (stage) {
+                    AdbStage.Unlock -> SystemSettings.open(context, android.provider.Settings.ACTION_DEVICE_INFO_SETTINGS)
+                    AdbStage.Enable -> SystemSettings.open(context, android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+                    AdbStage.Allow, AdbStage.Done -> connect()
                 }
-            }
+            },
+            modifier = Modifier.focusRequester(buttonFocus),
+        ) {
+            Text(
+                when (stage) {
+                    AdbStage.Unlock -> tr("Geräteinfo öffnen", "Open device info")
+                    AdbStage.Enable -> tr("Entwickleroptionen öffnen", "Open developer options")
+                    AdbStage.Allow -> if (check is AdbCheck.Failed) tr("Erneut verbinden", "Connect again") else tr("Verbinden", "Connect")
+                    AdbStage.Done -> tr("Verbunden ✓", "Connected ✓")
+                },
+            )
         }
         Spacer(Modifier.height(16.dp))
         val (text, isError) = when (val c = check) {
             AdbCheck.NotStarted -> "" to false
-            AdbCheck.Running -> tr("Verbinde … Falls eine Abfrage erscheint: „Immer zulassen“ wählen.", "Connecting … If a prompt appears, choose “Always allow”.") to false
+            AdbCheck.Running -> tr(
+                "Verbinde … In der Abfrage zuerst den Haken bei „Immer zulassen“ setzen, dann „Zulassen“ wählen.",
+                "Connecting … In the prompt, first tick “Always allow”, then choose “Allow”.",
+            ) to false
             is AdbCheck.Ok -> tr("Verbunden mit ${c.model}. Weiter geht's.", "Connected to ${c.model}. Let's continue.") to false
             is AdbCheck.Failed -> when (c.reason) {
-                AdbSelfException.Reason.Disabled ->
-                    if (devOptions) {
-                        tr(
-                            "Netzwerk-Debugging ist aus. Öffne die Entwickleroptionen und aktiviere „USB-Debugging“ und – falls vorhanden – „Netzwerk-Debugging“. Danach mit „Zurück“ hierher: AmbiSync verbindet sich automatisch.",
-                            "Network debugging is off. Open the developer options and enable “USB debugging” and – if available – “Network debugging”. Then come back with Back: AmbiSync connects automatically.",
-                        )
-                    } else {
-                        tr(
-                            "Netzwerk-Debugging ist aus. Öffne die Geräteinfo und drücke 7× auf „Build“, um die Entwickleroptionen freizuschalten. Danach mit „Zurück“ hierher – dann erscheint „Entwickleroptionen öffnen“.",
-                            "Network debugging is off. Open the device info and press “Build” 7 times to unlock the developer options. Then come back with Back – “Open developer options” appears.",
-                        )
-                    }
-                AdbSelfException.Reason.Unauthorized ->
-                    tr("Die Abfrage wurde abgelehnt oder nicht beantwortet. Bitte erneut versuchen und „Immer zulassen“ wählen.", "The prompt was declined or not answered. Please try again and choose “Always allow”.")
-                AdbSelfException.Reason.Failed -> tr("Verbindung fehlgeschlagen: ${c.message}", "Connection failed: ${c.message}")
-            } to true
+                AdbSelfException.Reason.Disabled -> "" to false
+                AdbSelfException.Reason.Unauthorized -> tr(
+                    "Die Abfrage wurde abgelehnt oder nicht beantwortet. Bitte erneut verbinden, den Haken bei „Immer zulassen“ setzen und „Zulassen“ wählen.",
+                    "The prompt was declined or not answered. Please connect again, tick “Always allow” and choose “Allow”.",
+                ) to true
+                AdbSelfException.Reason.Failed -> tr("Verbindung fehlgeschlagen: ${c.message}", "Connection failed: ${c.message}") to true
+            }
         }
         if (text.isNotEmpty()) {
             Text(
@@ -136,6 +158,50 @@ fun AdbStep(onConnected: () -> Unit) {
                 color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
                 modifier = Modifier.widthIn(max = 640.dp),
             )
+        }
+    }
+}
+
+/** The three manual steps, ticked off as they are done; the current one is highlighted. */
+@Composable
+private fun Checklist(stage: AdbStage, usbDebugging: Boolean) {
+    val items = listOf(
+        AdbStage.Unlock to tr(
+            "Entwickleroptionen freischalten: In der Geräteinfo 7× OK auf den letzten Eintrag „Android TV OS-Build“ (manchmal nur „Build“) drücken, bis „Du bist jetzt Entwickler“ erscheint. Dann mit „Zurück“ hierher.",
+            "Unlock developer options: in the device info, press OK 7 times on the last entry “Android TV OS build” (sometimes just “Build”) until “You are now a developer” appears. Then come back with Back.",
+        ),
+        AdbStage.Enable to if (usbDebugging && stage == AdbStage.Enable) tr(
+            "Debugging einschalten: „USB-Debugging“ ist schon an – auf diesem Gerät fehlt noch „Netzwerk-Debugging“ (je nach Hersteller auch „ADB über Netzwerk“). Bitte in den Entwickleroptionen einschalten, dann mit „Zurück“ hierher.",
+            "Turn on debugging: “USB debugging” is already on – this device still needs “Network debugging” (depending on the maker also “ADB over network”). Please enable it in the developer options, then come back with Back.",
+        ) else tr(
+            "Debugging einschalten: In den Entwickleroptionen „USB-Debugging“ und – falls vorhanden – „Netzwerk-Debugging“ aktivieren. Dann mit „Zurück“ hierher.",
+            "Turn on debugging: in the developer options, enable “USB debugging” and – if available – “Network debugging”. Then come back with Back.",
+        ),
+        AdbStage.Allow to tr(
+            "Zugriff erlauben: In der Abfrage den Haken bei „Immer zulassen“ setzen und „Zulassen“ wählen.",
+            "Allow access: in the prompt, tick “Always allow” and choose “Allow”.",
+        ),
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.widthIn(max = 720.dp)) {
+        items.forEachIndexed { i, (itemStage, text) ->
+            val done = stage.ordinal > itemStage.ordinal
+            val current = stage == itemStage
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    if (done) "✓" else "${i + 1}.",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = when {
+                        done -> MaterialTheme.colorScheme.secondary
+                        current -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+                Text(
+                    text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (current) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

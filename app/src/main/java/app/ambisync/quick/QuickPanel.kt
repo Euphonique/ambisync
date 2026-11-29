@@ -442,6 +442,7 @@ class QuickPanel(private val service: AccessibilityService) {
         LightState.Starting -> tr("Startet …", "Starting …")
         is LightState.Streaming -> if (state.frozen) tr("Licht gehalten", "Light held") else tr("Synchronisiert · ${state.areaName}", "Syncing · ${state.areaName}")
         is LightState.SyncBox -> tr("Sync Box synchronisiert (HDMI)", "Sync Box is syncing (HDMI)")
+        is LightState.Foreign -> tr("Andere App steuert die Lampen – Modus wechseln übernimmt", "Another app controls the lamps – changing the mode takes over")
         is LightState.Error -> tr("Fehler: ${state.message}", "Error: ${state.message}")
     } + if (source is Source.Hdmi) " · HDMI" else ""
 

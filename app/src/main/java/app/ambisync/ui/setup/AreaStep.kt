@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,7 +52,8 @@ import kotlinx.coroutines.withContext
 
 private sealed interface AreaUi {
     data object Loading : AreaUi
-    data class Loaded(val areas: List<EntertainmentArea>) : AreaUi
+    /** [boxAreaName]: area the Sync Box streams to, if one is active and a box is paired. */
+    data class Loaded(val areas: List<EntertainmentArea>, val boxAreaName: String? = null) : AreaUi
     data class Failed(val message: String) : AreaUi
 }
 
@@ -73,13 +75,21 @@ fun AreaStep(
     var selectedId by remember { mutableStateOf(store.areaId) }
     var reload by remember { mutableStateOf(0) }
     val firstFocus = remember { FocusRequester() }
+    val streamingAreaId by app.ambisync.sync.SyncController.streamingAreaId.collectAsState()
     val autoFocus = LocalAutoFocus.current
 
     LaunchedEffect(reload) {
         ui = AreaUi.Loading
         ui = withContext(Dispatchers.IO) {
             val bridge = store.load() ?: return@withContext AreaUi.Failed(tr("Keine Bridge gekoppelt – bitte einen Schritt zurück.", "No bridge paired – please go back one step."))
-            runCatching { AreaUi.Loaded(bridge.client().entertainmentAreas(bridge.appKey)) }
+            runCatching {
+                val areas = bridge.client().entertainmentAreas(bridge.appKey)
+                val box = if (areas.any { it.status == "active" }) app.ambisync.syncbox.SyncBoxStore(context).load() else null
+                val boxArea = box?.let { b ->
+                    runCatching { if (b.client().execution().syncActive) b.client().hueAreaName() else null }.getOrNull()
+                }
+                AreaUi.Loaded(areas, boxArea)
+            }
                 .getOrElse { AreaUi.Failed(tr("Bereiche konnten nicht geladen werden: ${it.message}", "Areas could not be loaded: ${it.message}")) }
         }
         val loaded = ui as? AreaUi.Loaded
@@ -129,6 +139,7 @@ fun AreaStep(
             ) {
                 itemsIndexed(s.areas) { i, area ->
                     AreaCard(
+                        streamer = streamerLabel(area, s.boxAreaName, streamingAreaId),
                         sketchHeight = sketchHeight,
                         area = area,
                         selected = area.id == selectedId,
@@ -152,7 +163,7 @@ fun AreaStep(
 
 /** One area as a full-width row: lamp sketch on the left, name and details next to it. */
 @Composable
-private fun AreaCard(area: EntertainmentArea, selected: Boolean, onClick: () -> Unit, modifier: Modifier, sketchHeight: androidx.compose.ui.unit.Dp) {
+private fun AreaCard(streamer: String?, area: EntertainmentArea, selected: Boolean, onClick: () -> Unit, modifier: Modifier, sketchHeight: androidx.compose.ui.unit.Dp) {
     val accent = MaterialTheme.colorScheme.primary
     Card(
         onClick = onClick,
@@ -176,7 +187,7 @@ private fun AreaCard(area: EntertainmentArea, selected: Boolean, onClick: () -> 
                 Text(area.name, style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    countText(area.lightCount, area.channels.size) + if (area.status == "active") tr(" · in Benutzung", " · in use") else "",
+                    countText(area.lightCount, area.channels.size) + (streamer?.let { " · $it" } ?: ""),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -185,6 +196,14 @@ private fun AreaCard(area: EntertainmentArea, selected: Boolean, onClick: () -> 
     }
 }
 
+
+/** Who streams to [area] right now: AmbiSync, the Sync Box, or another app (null = nobody). */
+private fun streamerLabel(area: EntertainmentArea, boxAreaName: String?, streamingAreaId: String?): String? = when {
+    area.id == streamingAreaId -> tr("AmbiSync aktiv", "AmbiSync active")
+    area.status != "active" -> null
+    boxAreaName != null && boxAreaName == area.name -> tr("Sync Box aktiv", "Sync Box active")
+    else -> tr("Sync aktiv", "Sync active")
+}
 
 /** "1 Lampe · 7 Kanäle" with correct singular/plural in both languages. */
 private fun countText(lights: Int, channels: Int): String {
