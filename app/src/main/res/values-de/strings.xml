@@ -2,4 +2,6 @@
 <resources>
     <string name="remote_service_label">AmbiSync Fernbedienungstaste</string>
     <string name="remote_service_description">Schaltet AmbiSync mit einer Taste der Fernbedienung ein und aus und öffnet das Schnellmenü. Liest keine Bildschirminhalte.</string>
+    <string name="pairing_service_label">AmbiSync-Kopplung</string>
+    <string name="pairing_service_description">Nur einmal nötig bei Geräten mit „Kabellosem Debugging“: liest den sechsstelligen Code im Fenster „Mit Kopplungscode koppeln“ und koppelt AmbiSync damit. Liest sonst nichts und schaltet sich danach aus.</string>
 </resources>

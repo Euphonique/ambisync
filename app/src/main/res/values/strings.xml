@@ -3,4 +3,6 @@
     <string name="app_name">AmbiSync</string>
     <string name="remote_service_label">AmbiSync remote key</string>
     <string name="remote_service_description">Switches AmbiSync on and off and opens the quick menu with a remote control key. Does not read any screen content.</string>
+    <string name="pairing_service_label">AmbiSync pairing</string>
+    <string name="pairing_service_description">Only needed once on devices with “Wireless debugging”: reads the six-digit code in the window “Pair device with pairing code” and pairs AmbiSync with it. Reads nothing else and switches itself off afterwards.</string>
 </resources>

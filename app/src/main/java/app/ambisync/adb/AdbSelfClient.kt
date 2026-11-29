@@ -19,7 +19,7 @@ import java.net.SocketTimeoutException
  * the "Allow debugging?" dialog once; with "Always allow" later connections succeed silently.
  */
 class AdbSelfClient(
-    context: Context,
+    private val context: Context,
     private val host: String = "127.0.0.1",
     private val port: Int = 5555,
 ) {
@@ -33,6 +33,10 @@ class AdbSelfClient(
      */
     @Throws(AdbSelfException::class)
     fun connect(socketTimeoutMs: Int = 0): Dadb {
+        // Devices with "wireless debugging" only: open the classic port through the paired TLS connection.
+        if (port == 5555 && WirelessAdb.isPaired(context) && !WirelessAdb.portOpen(5555)) {
+            WirelessAdb.openClassicPort(context)
+        }
         val dadb = try {
             Dadb.create(host, port, keyPair(), connectTimeout = 3_000, socketTimeout = socketTimeoutMs)
         } catch (e: Exception) {
@@ -45,7 +49,18 @@ class AdbSelfClient(
             runCatching { dadb.close() }
             throw AdbSelfException.from(e)
         }
+        // Wireless debugging: allow AmbiSync to switch it on again after a reboot (once).
+        if (WirelessAdb.isPaired(context) &&
+            context.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            runCatching { dadb.shell("pm grant ${context.packageName} android.permission.WRITE_SECURE_SETTINGS") }
+        }
         return dadb
+    }
+
+    /** Creates the key pair if needed (shared with the wireless debugging connection). */
+    fun ensureKey() {
+        keyPair()
     }
 
     /** True once a key exists, i.e. a connection was attempted before. */

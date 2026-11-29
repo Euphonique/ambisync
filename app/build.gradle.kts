@@ -15,8 +15,8 @@ android {
         // Android 8.0: covers practically all Android TV / Google TV devices in use.
         minSdk = 26
         targetSdk = 35
-        versionCode = 43
-        versionName = "1.0.41"
+        versionCode = 44
+        versionName = "1.0.42"
     }
 
     // Release key lives outside the repo; paths/passwords come from ~/.gradle/gradle.properties.
@@ -96,6 +96,16 @@ androidComponents {
     }
 }
 
+// Release APK: TVs use ARM. The TLS/pairing native libraries for x86 (only emulators) are left out,
+// which saves ~6 MB; on x86 the app still runs, only wireless-debugging pairing is unavailable.
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.packaging.jniLibs.excludes.addAll(
+            listOf("lib/x86/libconscrypt_jni.so", "lib/x86_64/libconscrypt_jni.so", "lib/x86/libspake2.so", "lib/x86_64/libspake2.so"),
+        )
+    }
+}
+
 dependencies {
     implementation(project(":core"))
 
@@ -105,6 +115,10 @@ dependencies {
     implementation(libs.dadb)
     implementation(libs.bouncycastle.tls)
     implementation(libs.bouncycastle.prov)
+    implementation(libs.bouncycastle.pkix)
+    // Wireless debugging (pairing code, TLS). Its own BouncyCastle variant would clash with ours.
+    implementation(libs.libadb) { exclude(group = "org.bouncycastle") }
+    implementation(libs.conscrypt)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
