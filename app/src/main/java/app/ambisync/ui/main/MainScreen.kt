@@ -183,17 +183,31 @@ private fun Rail(
         Spacer(Modifier.height(4.dp))
         Row {
             val active = light is LightState.Streaming || light is LightState.SyncBox
+            val problem by SyncController.problem.collectAsState()
+            val failed = problem != null || light is LightState.Error
             Box(
                 Modifier
                     .padding(top = 6.dp)
                     .size(8.dp)
-                    .background(if (active) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant, CircleShape),
+                    .background(
+                        when {
+                            failed && light != LightState.Off -> MaterialTheme.colorScheme.error
+                            active -> MaterialTheme.colorScheme.secondary
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        CircleShape,
+                    ),
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                if (light == LightState.Off) tr("AmbiSync aus", "AmbiSync off") else if (active) tr("Synchronisiert", "Syncing") else tr("Bereit", "Ready"),
+                when {
+                    light == LightState.Off -> tr("AmbiSync aus", "AmbiSync off")
+                    failed -> tr("Fehler – siehe Status", "Error – see Status")
+                    active -> tr("Synchronisiert", "Syncing")
+                    else -> tr("Bereit", "Ready")
+                },
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (failed && light != LightState.Off) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         Spacer(Modifier.height(12.dp))

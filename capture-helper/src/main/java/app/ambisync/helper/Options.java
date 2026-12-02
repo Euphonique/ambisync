@@ -6,7 +6,9 @@ package app.ambisync.helper;
  * <pre>
  * width=160           target width in pixels
  * height=0            target height, 0 = derived from the display aspect ratio
- * fps=30              maximum frame rate
+ * fps=30              maximum frame rate (the client can change it at runtime, one byte = fps)
+ * shot=1              single screenshots (default); shot=0 uses a mirror display
+ * pulse=1             mirror display only: pause it between frames (default)
  * display=0           display id to mirror
  * socket=ambisync     abstract unix socket name (used unless tcp is set)
  * tcp=0               if > 0, listen on 127.0.0.1:port instead of the unix socket
@@ -17,6 +19,10 @@ final class Options {
     int width = 160;
     int height = 0;
     int fps = 30;
+    /** 1 = pause the mirror between frames (much less GPU load while videos play), 0 = continuous. */
+    boolean pulse = true;
+    /** 1 = single screenshots instead of a mirror display (no extra work between frames); default. */
+    boolean shot = true;
     int displayId = 0;
     String socketName = "ambisync";
     int tcpPort = 0;
@@ -35,6 +41,8 @@ final class Options {
                 case "width": o.width = Integer.parseInt(value); break;
                 case "height": o.height = Integer.parseInt(value); break;
                 case "fps": o.fps = Integer.parseInt(value); break;
+                case "pulse": o.pulse = !"0".equals(value); break;
+                case "shot": o.shot = !"0".equals(value); break;
                 case "display": o.displayId = Integer.parseInt(value); break;
                 case "socket": o.socketName = value; break;
                 case "tcp": o.tcpPort = Integer.parseInt(value); break;

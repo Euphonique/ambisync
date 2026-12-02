@@ -145,6 +145,18 @@ private fun GeneralOptions(store: ColorStore) {
             supportingContent = { Text(tr("Senderlogos und Einblendungen, die stillstehen, färben die Lampen nicht", "Channel logos and static overlays do not tint the lamps")) },
             trailingContent = { androidx.tv.material3.Switch(checked = general.ignoreStaticOverlays, onCheckedChange = null) },
         )
+        ListItem(
+            selected = false,
+            onClick = { save(general.copy(videoSaver = !general.videoSaver)) },
+            headlineContent = { Text(tr("Video schonen", "Protect video playback")) },
+            supportingContent = {
+                Text(tr(
+                    "Während ein Video läuft, seltener aufnehmen, damit es nicht ruckelt – das Licht reagiert etwas langsamer",
+                    "Capture less often while a video plays so it does not stutter – the light reacts a little slower",
+                ))
+            },
+            trailingContent = { androidx.tv.material3.Switch(checked = general.videoSaver, onCheckedChange = null) },
+        )
     }
 }
 

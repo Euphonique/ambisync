@@ -99,6 +99,11 @@ fun StatusScreen() {
                 style = MaterialTheme.typography.titleMedium,
                 color = if (light is LightState.Error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
             )
+            val problem by SyncController.problem.collectAsState()
+            if (light != LightState.Off && problem != null && light !is LightState.Error) {
+                Spacer(Modifier.height(4.dp))
+                Text(problem!!, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error)
+            }
             Spacer(Modifier.height(6.dp))
             Text(
                 tr("Quelle: ", "Source: ") + describe(source, context) +

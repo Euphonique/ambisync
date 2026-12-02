@@ -23,6 +23,15 @@ abstract class DisplayMirror {
 
     abstract void release();
 
+    /**
+     * Stops mirroring the picture until {@link #resume()}. Without this the compositor renders the
+     * full (e.g. 4K) picture into the mirror for every new frame of a video, even if only a few
+     * frames per second are used; on TV SoCs that GPU work makes videos drop frames.
+     */
+    abstract void pause();
+
+    abstract void resume();
+
     abstract String method();
 
     static DisplayMirror create(int displayId, DisplayProps props, int width, int height, Surface surface)
@@ -53,9 +62,21 @@ abstract class DisplayMirror {
 
     private static final class VirtualDisplayMirror extends DisplayMirror {
         private final VirtualDisplay display;
+        private final Surface surface;
 
-        private VirtualDisplayMirror(VirtualDisplay display) {
+        private VirtualDisplayMirror(VirtualDisplay display, Surface surface) {
             this.display = display;
+            this.surface = surface;
+        }
+
+        @Override
+        void pause() {
+            display.setSurface(null);
+        }
+
+        @Override
+        void resume() {
+            display.setSurface(surface);
         }
 
         static DisplayMirror create(int displayId, int width, int height, Surface surface) throws Exception {
@@ -65,7 +86,7 @@ abstract class DisplayMirror {
             if (vd == null) {
                 throw new IllegalStateException("createVirtualDisplay returned null");
             }
-            return new VirtualDisplayMirror(vd);
+            return new VirtualDisplayMirror(vd, surface);
         }
 
         @Override
@@ -80,12 +101,40 @@ abstract class DisplayMirror {
     }
 
     private static final class SurfaceControlMirror extends DisplayMirror {
+        /** A layer stack without any layers: composing it costs (almost) nothing. */
+        private static final int EMPTY_LAYER_STACK = 0x7ffffff0;
+
         private final Class<?> sc;
         private final IBinder token;
+        private final int layerStack;
 
-        private SurfaceControlMirror(Class<?> sc, IBinder token) {
+        private SurfaceControlMirror(Class<?> sc, IBinder token, int layerStack) {
             this.sc = sc;
             this.token = token;
+            this.layerStack = layerStack;
+        }
+
+        @Override
+        void pause() {
+            setLayerStack(EMPTY_LAYER_STACK);
+        }
+
+        @Override
+        void resume() {
+            setLayerStack(layerStack);
+        }
+
+        private void setLayerStack(int stack) {
+            try {
+                sc.getMethod("openTransaction").invoke(null);
+                try {
+                    sc.getMethod("setDisplayLayerStack", IBinder.class, int.class).invoke(null, token, stack);
+                } finally {
+                    sc.getMethod("closeTransaction").invoke(null);
+                }
+            } catch (Exception e) {
+                Ln.w("setDisplayLayerStack failed", e);
+            }
         }
 
         static DisplayMirror create(DisplayProps props, int width, int height, Surface surface) throws Exception {
@@ -108,7 +157,7 @@ abstract class DisplayMirror {
             } finally {
                 sc.getMethod("closeTransaction").invoke(null);
             }
-            return new SurfaceControlMirror(sc, token);
+            return new SurfaceControlMirror(sc, token, props.layerStack);
         }
 
         @Override

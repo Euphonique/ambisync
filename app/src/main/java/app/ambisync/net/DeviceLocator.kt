@@ -28,8 +28,8 @@ object DeviceLocator {
         val bridge = store.load() ?: return false
         val pin = bridge.certSha256.ifEmpty { null }
         // Still answering as this bridge at the old address: nothing moved (just a hiccup).
-        if (runCatching { HueBridgeClient(bridge.ip, pin).info().id == bridge.id }.getOrDefault(false)) return false
-        fun matches(ip: String) = ip != bridge.ip && runCatching { HueBridgeClient(ip, pin).info().id == bridge.id }.getOrDefault(false)
+        if (runCatching { HueBridgeClient(bridge.ip, pin, bridge.id).info().id == bridge.id }.getOrDefault(false)) return false
+        fun matches(ip: String) = ip != bridge.ip && runCatching { HueBridgeClient(ip, pin, bridge.id).info().id == bridge.id }.getOrDefault(false)
         val found = runCatching { runBlocking { BridgeDiscovery(context).discover() }.map { it.ip } }.getOrDefault(emptyList())
         val ip = found.firstOrNull(::matches) ?: SubnetScan.openHosts(443).firstOrNull(::matches) ?: return false
         store.save(bridge.copy(ip = ip))

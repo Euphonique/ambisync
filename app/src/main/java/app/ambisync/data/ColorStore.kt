@@ -49,6 +49,8 @@ class ColorStore(private val context: Context) {
         val colorMode: ColorMode = ColorMode.Average,
         val sceneCuts: Boolean = true,
         val ignoreStaticOverlays: Boolean = true,
+        /** Fewer captures while a video plays, so it does not stutter (slightly slower light). */
+        val videoSaver: Boolean = true,
     )
 
     fun loadGeneral(): General {
@@ -57,6 +59,7 @@ class ColorStore(private val context: Context) {
             colorMode = runCatching { ColorMode.valueOf(prefs.getString("general.color_mode", d.colorMode.name)!!) }.getOrDefault(d.colorMode),
             sceneCuts = prefs.getBoolean("general.scene_cuts", d.sceneCuts),
             ignoreStaticOverlays = prefs.getBoolean("general.ignore_overlays", d.ignoreStaticOverlays),
+            videoSaver = prefs.getBoolean("general.video_saver", d.videoSaver),
         )
     }
 
@@ -65,6 +68,7 @@ class ColorStore(private val context: Context) {
             .putString("general.color_mode", g.colorMode.name)
             .putBoolean("general.scene_cuts", g.sceneCuts)
             .putBoolean("general.ignore_overlays", g.ignoreStaticOverlays)
+            .putBoolean("general.video_saver", g.videoSaver)
             .apply()
     }
 

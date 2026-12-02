@@ -53,13 +53,33 @@ public final class CaptureHelper {
         sender.start();
         watchDisconnect(transport.input(), done);
 
+        if (opts.shot) {
+            Screenshotter shooter = null;
+            try {
+                shooter = new Screenshotter(width, height);
+            } catch (Exception e) {
+                Ln.w("Screenshots not available, using a mirror display", e);
+            }
+            if (shooter != null) {
+                Ln.i("Capturing via screenshots @ " + opts.fps + " fps");
+                runScreenshots(shooter, sender, opts.fps, done);
+                Ln.i("Shutting down");
+                sender.stop();
+                transport.close();
+                return;
+            }
+        }
+
         HandlerThread captureThread = new HandlerThread("ambisync-capture");
         captureThread.start();
         ImageReader reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3);
-        reader.setOnImageAvailableListener(new Grabber(sender, opts.fps), new Handler(captureThread.getLooper()));
+        Handler captureHandler = new Handler(captureThread.getLooper());
+        Grabber grabber = new Grabber(sender, opts.fps, opts.pulse, captureHandler);
+        reader.setOnImageAvailableListener(grabber, captureHandler);
 
         DisplayMirror mirror = DisplayMirror.create(opts.displayId, display, width, height, reader.getSurface());
-        Ln.i("Mirroring via " + mirror.method());
+        grabber.mirror = mirror;
+        Ln.i("Mirroring via " + mirror.method() + (opts.pulse ? " (pulsed)" : ""));
         Thread cleanupHook = new Thread(mirror::release);
         Runtime.getRuntime().addShutdownHook(cleanupHook);
 
@@ -72,6 +92,38 @@ public final class CaptureHelper {
         reader.close();
         captureThread.quitSafely();
         transport.close();
+    }
+
+    /**
+     * Frame rate requested by the client (one byte per message, 1..60), e.g. lower while a video
+     * plays: every capture of a 4K video frame costs the compositor ~40 ms on TV SoCs.
+     */
+    static volatile int requestedFps;
+
+    /** Screenshot loop at the requested rate until the client disconnects. */
+    private static void runScreenshots(Screenshotter shooter, FrameSender sender, int fps, CountDownLatch done)
+            throws InterruptedException {
+        long next = System.nanoTime();
+        int failures = 0;
+        while (done.getCount() > 0) {
+            try {
+                java.nio.ByteBuffer frame = shooter.capture();
+                if (frame != null) {
+                    sender.submit(frame, shooter.rowStride(), 4, System.nanoTime());
+                    failures = 0;
+                }
+            } catch (Exception e) {
+                if (++failures == 1 || failures % 100 == 0) Ln.w("Screenshot failed (" + failures + ")", e);
+            }
+            int rate = requestedFps > 0 ? requestedFps : fps;
+            next += 1_000_000_000L / rate;
+            long sleepMs = (next - System.nanoTime()) / 1_000_000;
+            if (sleepMs > 0) {
+                done.await(sleepMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+            } else {
+                next = System.nanoTime();
+            }
+        }
     }
 
     private static volatile boolean acceptedClient;
@@ -99,9 +151,13 @@ public final class CaptureHelper {
     private static void watchDisconnect(InputStream in, CountDownLatch done) {
         Thread t = new Thread(() -> {
             try {
-                byte[] buf = new byte[64];
-                while (in.read(buf) != -1) {
-                    // Reserved for future control messages.
+                int b;
+                while ((b = in.read()) != -1) {
+                    // Control message: one byte = requested frame rate.
+                    if (b >= 1 && b <= 60) {
+                        if (b != requestedFps) Ln.i("Frame rate " + b + " fps");
+                        requestedFps = b;
+                    }
                 }
                 Ln.i("Client closed the connection");
             } catch (Exception e) {
@@ -113,14 +169,40 @@ public final class CaptureHelper {
         t.start();
     }
 
-    /** Runs on the capture thread; throttles to the target fps and hands frames to the sender. */
+    /**
+     * Runs on the capture thread; throttles to the target fps and hands frames to the sender.
+     * Pulsed: after each frame the mirror is paused and resumed one interval later, so the
+     * compositor renders the mirror only for the frames that are really used.
+     */
     private static final class Grabber implements ImageReader.OnImageAvailableListener {
         private final FrameSender sender;
         private final long minIntervalNs;
+        private final int fps;
+        private final boolean pulse;
+        private final Handler handler;
+        volatile DisplayMirror mirror;
         private long lastTimestamp = Long.MIN_VALUE;
+        private boolean paused;
+        /** Images composed before this time may still show the empty (paused) picture. */
+        private long resumedAtNs;
+        private final Runnable resume = new Runnable() {
+            @Override
+            public void run() {
+                DisplayMirror m = mirror;
+                if (m == null) return;
+                resumedAtNs = System.nanoTime();
+                paused = false;
+                m.resume();
+                // Static picture: the compositor may not render again. Check again later anyway.
+                handler.postDelayed(this, 1000);
+            }
+        };
 
-        Grabber(FrameSender sender, int fps) {
+        Grabber(FrameSender sender, int fps, boolean pulse, Handler handler) {
             this.sender = sender;
+            this.pulse = pulse;
+            this.handler = handler;
+            this.fps = fps;
             // 25 % slack so that e.g. 30 fps on a 60 Hz display does not drop to 20 fps due to jitter.
             this.minIntervalNs = (long) (1e9 / fps * 0.75);
         }
@@ -138,7 +220,11 @@ public final class CaptureHelper {
             }
             try {
                 long ts = image.getTimestamp();
-                if (lastTimestamp != Long.MIN_VALUE && ts - lastTimestamp < minIntervalNs) {
+                if (pulse) {
+                    if (paused || ts < resumedAtNs) {
+                        return; // the empty picture while paused
+                    }
+                } else if (lastTimestamp != Long.MIN_VALUE && ts - lastTimestamp < minIntervalNs) {
                     return;
                 }
                 lastTimestamp = ts;
@@ -146,6 +232,14 @@ public final class CaptureHelper {
                 sender.submit(plane.getBuffer(), plane.getRowStride(), plane.getPixelStride(), ts);
             } finally {
                 image.close();
+            }
+            DisplayMirror m = mirror;
+            if (pulse && m != null) {
+                paused = true;
+                m.pause();
+                handler.removeCallbacks(resume);
+                int rate = requestedFps > 0 ? requestedFps : fps;
+                handler.postDelayed(resume, Math.max(1, 1000 / rate));
             }
         }
     }

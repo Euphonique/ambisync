@@ -21,6 +21,25 @@ import kotlin.concurrent.thread
  * listeners must not keep a reference). A low-rate copy is published in [preview] for the UI.
  */
 object CaptureEngine {
+    /** Captures per second without video playback (menus, home screen, HDMI games). */
+    const val RATE_NORMAL = 15
+
+    /**
+     * While a video plays: every capture of a 4K video frame costs the compositor ~40 ms on TV SoCs
+     * and makes the video drop about one frame; 5 captures per second keep that rare.
+     */
+    const val RATE_VIDEO = 5
+
+    @Volatile private var rate = RATE_NORMAL
+    @Volatile private var control: ((Int) -> Unit)? = null
+
+    /** Changes the capture rate of the running helper (no restart). */
+    fun setRate(fps: Int) {
+        if (fps == rate) return
+        rate = fps
+        control?.let { send -> runCatching { send(fps) } }
+    }
+
     private const val TAG = "AmbiSync"
     private const val PREVIEW_INTERVAL_NS = 250_000_000L
 
@@ -113,7 +132,20 @@ object CaptureEngine {
                 appendLog(tr("Starte Capture-Helper …", "Starting capture helper …"))
                 val helper = HelperLauncher(context).start(dadb, config) { appendLog(it) }
                 helper.frames.use {
-                    readFrames(FrameReader(helper.frames.source.inputStream()), onRunning)
+                    val lock = Any()
+                    val send: (Int) -> Unit = { fps ->
+                        synchronized(lock) {
+                            helper.frames.sink.writeByte(fps.coerceIn(1, 60))
+                            helper.frames.sink.flush()
+                        }
+                    }
+                    control = send
+                    runCatching { send(rate) }
+                    try {
+                        readFrames(FrameReader(helper.frames.source.inputStream()), onRunning)
+                    } finally {
+                        control = null
+                    }
                 }
             } finally {
                 runCatching { dadb.close() }

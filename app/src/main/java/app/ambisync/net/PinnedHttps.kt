@@ -17,9 +17,16 @@ class HttpStatusException(val code: Int, val body: String) : IOException("HTTP $
  * HTTPS to a device in the home network with a self-signed certificate (Hue Bridge, Sync Box).
  *
  * Without [pinnedSha256] (first contact) any certificate is accepted and recorded in [certSha256]
- * (trust on first use). With a pin, only exactly that certificate is accepted.
+ * (trust on first use). With a pin, only exactly that certificate is accepted – unless
+ * [trustedRoots] are given: then a different certificate is accepted too, if one of these roots
+ * signed it and its CN is [expectedCn] (Hue bridges renew their certificate with updates).
  */
-class PinnedHttps(val host: String, private val pinnedSha256: String? = null) {
+class PinnedHttps(
+    val host: String,
+    private val pinnedSha256: String? = null,
+    private val trustedRoots: List<X509Certificate> = emptyList(),
+    private val expectedCn: String? = null,
+) {
 
     @Volatile var certSha256: String? = null
         private set
@@ -35,14 +42,24 @@ class PinnedHttps(val host: String, private val pinnedSha256: String? = null) {
         override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
             val leaf = chain.firstOrNull() ?: throw CertificateException("No certificate")
             val sha = MessageDigest.getInstance("SHA-256").digest(leaf.encoded).joinToString("") { "%02x".format(it) }
-            if (pinnedSha256 != null && !sha.equals(pinnedSha256, ignoreCase = true)) {
+            val cn = Regex("CN=([^,]+)").find(leaf.subjectX500Principal.name)?.groupValues?.get(1)
+            if (pinnedSha256 != null && !sha.equals(pinnedSha256, ignoreCase = true) && !signedByTrustedRoot(leaf, cn)) {
                 throw CertificateException(tr("Zertifikat von $host hat sich geändert", "Certificate of $host has changed"))
             }
             certSha256 = sha
-            certCn = Regex("CN=([^,]+)").find(leaf.subjectX500Principal.name)?.groupValues?.get(1)
+            certCn = cn
         }
 
         override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+    }
+
+    /** Renewed certificate: signed by a known root and issued to the expected device id. */
+    private fun signedByTrustedRoot(leaf: X509Certificate, cn: String?): Boolean {
+        if (trustedRoots.isEmpty()) return false
+        if (expectedCn != null && !expectedCn.equals(cn, ignoreCase = true)) return false
+        return trustedRoots.any { root ->
+            root.subjectX500Principal == leaf.issuerX500Principal && runCatching { leaf.verify(root.publicKey) }.isSuccess
+        }
     }
 
     private val socketFactory = SSLContext.getInstance("TLS").apply {

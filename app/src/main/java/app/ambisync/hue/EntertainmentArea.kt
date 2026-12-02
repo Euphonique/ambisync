@@ -65,4 +65,4 @@ fun HueBridgeClient.setStreaming(appKey: String, areaId: String, active: Boolean
     request("PUT", "/clip/v2/resource/entertainment_configuration/$areaId", body, appKey)
 }
 
-fun PairedBridge.client() = HueBridgeClient(ip, certSha256.ifEmpty { null })
+fun PairedBridge.client() = HueBridgeClient(ip, certSha256.ifEmpty { null }, id)

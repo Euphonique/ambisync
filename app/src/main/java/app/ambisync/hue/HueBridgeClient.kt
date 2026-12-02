@@ -16,8 +16,13 @@ sealed interface PairResult {
 }
 
 /** Minimal client for one Hue bridge (pairing via v1 API, everything else via CLIP v2). */
-class HueBridgeClient(val ip: String, pinnedSha256: String? = null) {
-    private val http = PinnedHttps(ip, pinnedSha256)
+class HueBridgeClient(
+    val ip: String,
+    pinnedSha256: String? = null,
+    /** Paired bridge id: a renewed certificate is accepted if Hue signed it for this id. */
+    bridgeId: String? = null,
+) {
+    private val http = PinnedHttps(ip, pinnedSha256, HueRootCa.certificates, bridgeId)
 
     val certSha256: String? get() = http.certSha256
 

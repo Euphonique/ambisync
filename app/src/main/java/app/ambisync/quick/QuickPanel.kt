@@ -434,7 +434,11 @@ class QuickPanel(private val service: AccessibilityService) {
         ) : Row
     }
 
-    private fun statusText(state: LightState, source: Source?): String = when (state) {
+    private fun statusText(state: LightState, source: Source?): String =
+        SyncController.problem.value?.takeIf { state != LightState.Off }?.let { tr("Fehler: ", "Error: ") + it }
+            ?: baseStatusText(state, source)
+
+    private fun baseStatusText(state: LightState, source: Source?): String = when (state) {
         LightState.Off -> tr("AmbiSync ist aus", "AmbiSync is off")
         LightState.Ready -> tr("Bereit", "Ready")
         LightState.NotConfigured -> tr("Nicht eingerichtet", "Not set up")

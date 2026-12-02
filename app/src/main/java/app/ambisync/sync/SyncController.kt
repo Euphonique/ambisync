@@ -113,6 +113,34 @@ object SyncController {
     /** The app plays but the capture stays black for a while: probably DRM-protected video. */
     val protectedContent: StateFlow<Boolean> = _protectedContent.asStateFlow()
 
+    private val _problem = MutableStateFlow<String?>(null)
+    /**
+     * A problem with the bridge (not reachable, certificate, no longer authorised), independent of
+     * what the lights are doing; null = everything fine. Shown in the menu, status and quick menu.
+     */
+    val problem: StateFlow<String?> = _problem.asStateFlow()
+
+    /** User-facing description of a bridge failure. */
+    internal fun describeBridgeError(e: Throwable, ip: String?): String {
+        fun Throwable.chain() = generateSequence(this) { it.cause }
+        val all = e.chain().toList()
+        return when {
+            all.any { it is java.security.cert.CertificateException } -> tr(
+                "Die Hue Bridge weist sich mit einem unbekannten Zertifikat aus – bitte unter „Geräte“ neu koppeln.",
+                "The Hue Bridge presents an unknown certificate – please pair it again under “Devices”.",
+            )
+            all.any { it is app.ambisync.net.HttpStatusException && it.code in setOf(401, 403) } -> tr(
+                "AmbiSync ist bei der Hue Bridge nicht mehr angemeldet – bitte unter „Geräte“ neu koppeln.",
+                "AmbiSync is no longer authorised at the Hue Bridge – please pair it again under “Devices”.",
+            )
+            all.any { it is java.net.SocketTimeoutException || it is java.net.ConnectException || it is java.net.NoRouteToHostException } -> tr(
+                "Hue Bridge nicht erreichbar${ip?.let { " ($it)" } ?: ""}. Ist sie eingeschaltet und im Netzwerk?",
+                "Hue Bridge not reachable${ip?.let { " ($it)" } ?: ""}. Is it switched on and in the network?",
+            )
+            else -> tr("Problem mit der Hue Bridge: ", "Problem with the Hue Bridge: ") + (e.message ?: e.javaClass.simpleName)
+        }
+    }
+
     /** Bumped when lamp roles or room light settings change, so a running session reloads them. */
     @Volatile var lampConfigVersion = 0
         private set
@@ -285,7 +313,11 @@ object SyncController {
         private var syncBoxDownUntil = 0L
         private var lastSyncBoxCheck = 0L
         private var lastHdrCheck = 0L
+        /** Playback / source at the last HDR check: a change triggers a new check soon. */
+        private var hdrCheckedFor: Pair<Source?, Playback>? = null
+        private var hdrCheckDueAt = 0L
         private var lastAreaCheck = 0L
+        private var lastBridgeCheck = 0L
         /** Another app streams to the area; checked every few seconds, no automatic take-over. */
         private var foreignBlocked = false
         private var lastForeignCheck = 0L
@@ -396,6 +428,16 @@ object SyncController {
             if (playback != _playback.value) Log.i(TAG, "Playback: $playback")
             _playback.value = playback
 
+            // Fewer captures in apps (each capture of a video frame makes the video drop about one
+            // frame). Already in the app's menus, so a video starting there does not stutter until
+            // the playback is detected. Home screen, live TV and HDMI (games) keep the fast rate.
+            val videoSaver = colorStore.loadGeneral().videoSaver
+            val inVideoApp = (source is Source.App && source.packageName !in rules.homePackages) || playback == Playback.Playing
+            app.ambisync.capture.CaptureEngine.setRate(
+                if (videoSaver && inVideoApp) app.ambisync.capture.CaptureEngine.RATE_VIDEO
+                else app.ambisync.capture.CaptureEngine.RATE_NORMAL,
+            )
+
             val syncBox = syncBoxStore.load()
             // The Sync Box is used per HDMI port (setting "Sync Box"), not for all HDMI inputs.
             val portWantsBox = source is Source.Hdmi && rules.hdmiUsesSyncBox(source.inputId)
@@ -437,6 +479,7 @@ object SyncController {
             }
 
             updateProfile(detector, source, now)
+            checkBridge(source, now)
 
             // Playing app, but the capture has been black for a while: DRM-protected video (secure layer).
             val session = own
@@ -502,8 +545,9 @@ object SyncController {
         }
 
         /**
-         * Picks the colour profile: HDR if the compositor shows an HDR video layer (checked every
-         * 3 s while AmbiSync drives the lights), otherwise the profile assigned to the app.
+         * Picks the colour profile: HDR if the compositor shows an HDR video layer (checked shortly
+         * after playback/source changes and every 30 s while AmbiSync drives the lights), otherwise
+         * the profile assigned to the app.
          */
         private fun updateProfile(detector: SourceDetector, source: Source, now: Long) {
             // AmbiSync's own UI in front: keep the profile of the source the lights are holding,
@@ -512,7 +556,16 @@ object SyncController {
                 _profileOverride.value == null
             ) return
             if (target is Target.Own) {
-                if (now - lastHdrCheck > 3_000) {
+                // `dumpsys SurfaceFlinger` stalls the compositor for ~50 ms on TV SoCs (a visible
+                // hitch in videos). HDR does not change within a video: check ~1.5 s after playback
+                // or source changes, then only every 30 s.
+                val key = source to _playback.value
+                if (key != hdrCheckedFor) {
+                    hdrCheckedFor = key
+                    hdrCheckDueAt = now + 1_500
+                }
+                if (now >= hdrCheckDueAt || now - lastHdrCheck > 30_000) {
+                    hdrCheckDueAt = Long.MAX_VALUE
                     lastHdrCheck = now
                     val out = runCatching {
                         detector.shell("dumpsys SurfaceFlinger | grep -m1 -oE 'dataspace=BT2020(_ITU)?_(PQ|HLG)'")
@@ -694,6 +747,7 @@ object SyncController {
                     it.start()
                 }
                 own = session
+                _problem.value = null
                 _streamingAreaId.value = area.id
                 takeOverRequested = false
                 learnStreamerId(bridge, area.id)
@@ -708,7 +762,8 @@ object SyncController {
             } catch (e: Exception) {
                 Log.w(TAG, "Own streaming failed", e)
                 stopOwn()
-                publish(LightState.Error(e.message ?: e.javaClass.simpleName))
+                _problem.value = describeBridgeError(e, bridge.ip)
+                publish(LightState.Error(_problem.value!!))
                 ownRetryAt = System.currentTimeMillis() + ownBackoffMs
                 ownBackoffMs = (ownBackoffMs * 2).coerceAtMost(30_000L)
                 // The bridge may have got a new IP from the router: find it again by its id.
@@ -747,6 +802,32 @@ object SyncController {
                 ownStreamerId = id
                 syncPrefs.edit().putString("streamer_id", id).apply()
             }
+        }
+
+        /**
+         * Every 30 s (and only while the TV is on): is the bridge reachable and does it accept
+         * AmbiSync? Sets or clears [problem], so errors show even while nothing is synced.
+         */
+        private fun checkBridge(source: Source, now: Long) {
+            if (source == Source.Standby || now - lastBridgeCheck < 30_000) return
+            lastBridgeCheck = now
+            val bridge = hueStore.load()
+            if (bridge == null) {
+                _problem.value = null
+                return
+            }
+            runCatching { bridge.client().entertainmentAreas(bridge.appKey) }
+                .onSuccess { areas ->
+                    val areaId = hueStore.areaId
+                    _problem.value = if (areaId != null && areas.none { it.id == areaId }) tr(
+                        "Der gewählte Entertainment-Bereich existiert nicht mehr – bitte unter „Bereich“ neu wählen.",
+                        "The chosen entertainment area no longer exists – please choose one under “Area”.",
+                    ) else null
+                }
+                .onFailure { e ->
+                    if (app.ambisync.net.DeviceLocator.relocateBridge(context)) lastBridgeCheck = 0L
+                    else _problem.value = describeBridgeError(e, bridge.ip)
+                }
         }
 
         private fun startPreview(area: EntertainmentArea) {

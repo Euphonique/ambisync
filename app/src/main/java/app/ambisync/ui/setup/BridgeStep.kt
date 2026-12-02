@@ -203,7 +203,7 @@ fun BridgeStep(onPairedChanged: (Boolean) -> Unit, inWizard: Boolean = false) {
             ) { ip ->
                 scope.launch {
                     val ok = withContext(Dispatchers.IO) {
-                        runCatching { HueBridgeClient(ip, paired.certSha256.ifEmpty { null }).info().id == paired.id }.getOrDefault(false)
+                        runCatching { HueBridgeClient(ip, paired.certSha256.ifEmpty { null }, paired.id).info().id == paired.id }.getOrDefault(false)
                     }
                     ui = if (ok) BridgeUi.Paired(paired.copy(ip = ip).also { store.save(it) })
                     else BridgeUi.Failed(tr("Unter $ip antwortet nicht die gekoppelte Bridge „${paired.name}“.", "The paired bridge “${paired.name}” does not answer at $ip."), emptyList())
