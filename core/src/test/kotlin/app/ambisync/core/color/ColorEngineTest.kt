@@ -115,7 +115,8 @@ class ColorEngineTest {
         s.step(20f)
         s.setTargets(listOf(ChannelColor(0, Rgb(1f, 1f, 1f))))
         val afterOneTau = (1..5).map { s.step(20f) }.last().single().color.r
-        assertEquals(1 - Math.exp(-1.0).toFloat(), afterOneTau, 0.01f)
+        // Two-stage fade: after one time constant about as far as a single exponential (63 %).
+        assertTrue(afterOneTau in 0.55f..0.75f, "after one time constant: $afterOneTau")
         repeat(100) { s.step(20f) }
         assertEquals(1f, s.step(20f).single().color.r, 0.001f)
     }
