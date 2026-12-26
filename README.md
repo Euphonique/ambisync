@@ -95,6 +95,16 @@ area, the optional Sync Box, the sources and the remote keys.
 - Not yet tested on real devices: wireless debugging, HDMI detection on other manufacturers,
   Dolby Vision profile 5.
 
+## Capture plugins
+
+AmbiSync can take the picture from a **capture plugin** instead of its built-in capture: a separate
+app, e.g. for a TV model with its own capture hardware. Plugins are optional and switchable under
+**Devices → Capture** or in the quick menu; without one, AmbiSync works as before.
+
+- Guide for plugin authors: [docs/plugins.md](docs/plugins.md)
+- Frame protocol: [docs/protocol.md](docs/protocol.md)
+- Example plugin (moving test pattern): [plugin-sample/](plugin-sample)
+
 ## Project structure
 
 | Module | Contents |
@@ -103,7 +113,8 @@ area, the optional Sync Box, the sources and the remote keys.
 | `capture-helper/` | Screen capture as a shell process (Java, started via `app_process`); bundled into the app as `assets/ambisync-helper.jar` |
 | `core/` | Platform-independent, unit-tested logic: frame protocol, colour engine, smoothing, HueStream packets, orchestrator / policy |
 | `scripts/`, `tools/` | PC tools for tests over ADB, release build |
-| `docs/` | Phase 0 findings, protocol notes |
+| `plugin-sample/` | Example capture plugin: a moving test pattern, template for own plugins |
+| `docs/` | Plugin guide, frame protocol, phase 0 findings |
 
 [HANDOFF.md](HANDOFF.md) contains the original project brief (German) and a status table per version.
 

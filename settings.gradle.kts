@@ -23,4 +23,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "AmbiSync"
 
-include(":app", ":capture-helper", ":core")
+include(":app", ":capture-helper", ":core", ":plugin-sample")

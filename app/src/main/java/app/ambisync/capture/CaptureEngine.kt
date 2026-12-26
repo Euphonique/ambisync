@@ -3,7 +3,6 @@ package app.ambisync.capture
 import app.ambisync.tr
 import android.content.Context
 import android.util.Log
-import app.ambisync.adb.AdbSelfClient
 import app.ambisync.core.capture.Frame
 import app.ambisync.core.capture.FrameReader
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,8 +13,9 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
 
 /**
- * Keeps a capture session alive: connect via ADB → start helper → read frames.
- * On failure it retries with exponential backoff until [stop] is called.
+ * Keeps a capture session alive: open the picture source (a capture plugin, see docs/plugins.md,
+ * or the built-in helper started via ADB) → read frames. On failure it retries with exponential
+ * backoff until [stop] is called.
  *
  * Frames are delivered to [FrameListener]s on the capture thread (the pixel buffer is reused,
  * listeners must not keep a reference). A low-rate copy is published in [preview] for the UI.
@@ -41,6 +41,7 @@ object CaptureEngine {
     }
 
     private const val TAG = "AmbiSync"
+    private const val MAX_PLUGIN_FAILURES = 3
     private const val PREVIEW_INTERVAL_NS = 250_000_000L
 
     fun interface FrameListener {
@@ -66,6 +67,11 @@ object CaptureEngine {
     fun start(context: Context, config: CaptureConfig = CaptureConfig()) {
         if (runner != null) return
         runner = Runner(context.applicationContext, config).also { it.start() }
+    }
+
+    /** Closes the running session: the runner reconnects with the current settings (e.g. another source). */
+    fun restart() {
+        runner?.restartSession()
     }
 
     @Synchronized
@@ -96,6 +102,11 @@ object CaptureEngine {
             worker.interrupt()
         }
 
+        fun restartSession() {
+            pluginFailures = 0
+            runCatching { session?.close() }
+        }
+
         private fun publish(state: CaptureState) {
             if (active) _state.value = state
         }
@@ -121,39 +132,53 @@ object CaptureEngine {
             }
         }
 
+        /** Consecutive plugin start failures; from [MAX_PLUGIN_FAILURES] on the built-in capture is used. */
+        private var pluginFailures = 0
+
         private fun runSession(onRunning: () -> Unit) {
             publish(CaptureState.Connecting)
-            appendLog(tr("Verbinde mit ADB (localhost) …", "Connecting to ADB (localhost) …"))
-            val dadb = AdbSelfClient(context).connect()
-            session = dadb
+            val stream = openStream()
+            session = stream
             try {
                 if (!active) return
-                publish(CaptureState.StartingHelper)
-                appendLog(tr("Starte Capture-Helper …", "Starting capture helper …"))
-                val helper = HelperLauncher(context).start(dadb, config) { appendLog(it) }
-                helper.frames.use {
-                    val lock = Any()
-                    val send: (Int) -> Unit = { fps ->
-                        synchronized(lock) {
-                            helper.frames.sink.writeByte(fps.coerceIn(1, 60))
-                            helper.frames.sink.flush()
-                        }
-                    }
-                    control = send
-                    runCatching { send(rate) }
-                    try {
-                        readFrames(FrameReader(helper.frames.source.inputStream()), onRunning)
-                    } finally {
-                        control = null
-                    }
-                }
+                control = { fps -> stream.sendRate(fps) }
+                runCatching { stream.sendRate(rate) }
+                readFrames(FrameReader(stream.input), stream.sourceName, onRunning)
             } finally {
-                runCatching { dadb.close() }
+                control = null
+                runCatching { stream.close() }
                 session = null
             }
         }
 
-        private fun readFrames(reader: FrameReader, onRunning: () -> Unit) {
+        /**
+         * The source chosen in the settings. A plugin that fails to start falls back to the
+         * built-in capture right away; after a few failures in a row it is not tried again until
+         * the capture restarts.
+         */
+        private fun openStream(): FrameStream {
+            val choice = app.ambisync.data.CaptureSourceStore(context).choice
+            val plugins = if (choice == app.ambisync.data.CaptureSourceStore.BUILTIN) emptyList()
+            else app.ambisync.plugin.FrameSourcePlugins.find(context)
+            val plugin = when (choice) {
+                app.ambisync.data.CaptureSourceStore.AUTO -> plugins.firstOrNull()
+                app.ambisync.data.CaptureSourceStore.BUILTIN -> null
+                else -> plugins.firstOrNull { it.id == choice }
+                    ?: null.also { appendLog(tr("Gewähltes Plugin nicht installiert – eingebaute Aufnahme", "Chosen plugin not installed – built-in capture")) }
+            }
+            if (plugin != null && pluginFailures < MAX_PLUGIN_FAILURES) {
+                try {
+                    return PluginFrameStream.open(context, plugin) { appendLog(it) }.also { pluginFailures = 0 }
+                } catch (e: Exception) {
+                    pluginFailures++
+                    Log.w(TAG, "Plugin ${plugin.id} failed", e)
+                    appendLog(tr("Plugin „${plugin.label}“ fehlgeschlagen (${e.message}) – eingebaute Aufnahme", "Plugin “${plugin.label}” failed (${e.message}) – built-in capture"))
+                }
+            }
+            return HelperFrameStream.open(context, config, { appendLog(it) }) { publish(CaptureState.StartingHelper) }
+        }
+
+        private fun readFrames(reader: FrameReader, source: String, onRunning: () -> Unit) {
             reader.readHandshake()
             var buffer: ByteArray? = null
             var windowStart = System.nanoTime()
@@ -171,7 +196,7 @@ object CaptureEngine {
                     announced = true
                     onRunning()
                     appendLog(tr("Empfange ${frame.width}×${frame.height}", "Receiving ${frame.width}×${frame.height}"))
-                    publish(CaptureState.Running(frame.width, frame.height, 0f))
+                    publish(CaptureState.Running(frame.width, frame.height, 0f, source))
                 }
 
                 listeners.forEach { listener ->
@@ -186,7 +211,7 @@ object CaptureEngine {
                 windowFrames++
                 if (now - windowStart >= 1_000_000_000L) {
                     val fps = windowFrames * 1e9f / (now - windowStart)
-                    publish(CaptureState.Running(size.first, size.second, fps))
+                    publish(CaptureState.Running(size.first, size.second, fps, source))
                     if (++fpsLogCounter % 10 == 0) Log.d(TAG, "capture %.1f fps".format(fps))
                     windowStart = now
                     windowFrames = 0

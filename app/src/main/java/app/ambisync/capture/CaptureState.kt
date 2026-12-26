@@ -8,7 +8,7 @@ sealed interface CaptureState {
     data object StartingHelper : CaptureState
 
     /** [fps] is measured over the last second; 0 means the picture has not changed. */
-    data class Running(val width: Int, val height: Int, val fps: Float) : CaptureState
+    data class Running(val width: Int, val height: Int, val fps: Float, val source: String = "") : CaptureState
 
     data class Error(val reason: Reason, val message: String, val retryInMs: Long) : CaptureState
 

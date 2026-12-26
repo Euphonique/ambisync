@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- A plugin has no UI: no launcher activity. It appears in AmbiSync under Devices → Capture. -->
+    <application
+        android:allowBackup="false"
+        android:label="@string/plugin_label">
+
+        <!--
+          The capture plugin contract (docs/plugins.md):
+          - action app.ambisync.plugin.FRAME_SOURCE, so AmbiSync finds the service,
+          - exported, and protected by app.ambisync.permission.BIND_FRAME_SOURCE (only AmbiSync binds),
+          - meta-data: API version, label, priority.
+        -->
+        <service
+            android:name=".TestPatternSource"
+            android:exported="true"
+            android:permission="app.ambisync.permission.BIND_FRAME_SOURCE">
+            <intent-filter>
+                <action android:name="app.ambisync.plugin.FRAME_SOURCE" />
+            </intent-filter>
+            <meta-data android:name="app.ambisync.plugin.api" android:value="1" />
+            <meta-data android:name="app.ambisync.plugin.label" android:resource="@string/plugin_label" />
+            <meta-data android:name="app.ambisync.plugin.priority" android:value="0" />
+        </service>
+    </application>
+</manifest>

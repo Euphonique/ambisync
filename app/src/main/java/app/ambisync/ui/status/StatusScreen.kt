@@ -251,13 +251,13 @@ private fun Frame.toBitmap(): Bitmap =
 
 private fun describe(state: CaptureState): String = when (state) {
     CaptureState.Idle -> tr("aus", "off")
-    CaptureState.Connecting -> tr("Verbinde mit ADB …", "Connecting to ADB …")
+    CaptureState.Connecting -> tr("Verbinde mit der Bildquelle …", "Connecting to the picture source …")
     CaptureState.StartingHelper -> tr("Starte Bildaufnahme …", "Starting capture …")
-    is CaptureState.Running -> if (state.fps < 0.5f) {
+    is CaptureState.Running -> (if (state.fps < 0.5f) {
         tr("Aufnahme läuft · ${state.width}×${state.height} · Bild unverändert", "Capturing · ${state.width}×${state.height} · picture unchanged")
     } else {
         String.format(Locale.getDefault(), tr("Aufnahme läuft · %d×%d · %.0f fps", "Capturing · %d×%d · %.0f fps"), state.width, state.height, state.fps)
-    }
+    }) + if (state.source.isNotEmpty()) " · ${state.source}" else ""
     is CaptureState.Error -> tr("Fehler – neuer Versuch in ${state.retryInMs / 1000} s", "Error – retrying in ${state.retryInMs / 1000} s")
 }
 

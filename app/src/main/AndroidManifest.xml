@@ -8,6 +8,22 @@
 
     <!-- ADB to localhost; later Hue Bridge and Sync Box in the home network. -->
     <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Capture plugins (docs/plugins.md): their service is protected by this permission, so only
+         AmbiSync can bind it. "normal": plugins from other developers can use it. -->
+    <permission
+        android:name="app.ambisync.permission.BIND_FRAME_SOURCE"
+        android:label="@string/plugin_permission_label"
+        android:description="@string/plugin_permission_description"
+        android:protectionLevel="normal" />
+    <uses-permission android:name="app.ambisync.permission.BIND_FRAME_SOURCE" />
+
+    <!-- Android 11+ package visibility: find installed capture plugins. -->
+    <queries>
+        <intent>
+            <action android:name="app.ambisync.plugin.FRAME_SOURCE" />
+        </intent>
+    </queries>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Foreground service type "connectedDevice" (controls networked lights) needs one of these on Android 14+. -->

@@ -35,7 +35,12 @@ import app.ambisync.ui.setup.AdbStep
 import app.ambisync.ui.setup.BridgeStep
 import app.ambisync.ui.setup.SyncBoxStep
 
-private enum class Device(val title: String) { Bridge("Hue Bridge"), SyncBox("Hue Sync Box"), Adb("Debugging (ADB)") }
+private enum class Device(val title: () -> String) {
+    Bridge({ "Hue Bridge" }),
+    SyncBox({ "Hue Sync Box" }),
+    Adb({ "Debugging (ADB)" }),
+    Capture({ tr("Aufnahme", "Capture") }),
+}
 
 /** Devices overview; the detail pane reuses the setup wizard steps. */
 @Composable
@@ -59,6 +64,7 @@ fun DevicesScreen() {
             Device.Bridge -> HueStore(context).bridgeSummary() ?: tr("nicht gekoppelt", "not paired")
             Device.SyncBox -> SyncBoxStore(context).summary() ?: tr("nicht gekoppelt (optional)", "not paired (optional)")
             Device.Adb -> tr("Verbindung zum Fernseher prüfen", "Check connection to the TV")
+            Device.Capture -> captureSummary(context)
         }
     }
 
@@ -75,7 +81,7 @@ fun DevicesScreen() {
                     ListItem(
                         selected = device == selected,
                         onClick = { selected = device; detailFocus = true; version++ },
-                        headlineContent = { Text(device.title) },
+                        headlineContent = { Text(device.title()) },
                         supportingContent = { Text(summary(device)) },
                         modifier = if (device == Device.Bridge) Modifier.focusRequester(firstFocus) else Modifier,
                     )
@@ -88,6 +94,7 @@ fun DevicesScreen() {
                         Device.Bridge -> BridgeStep(onPairedChanged = { version++ })
                         Device.SyncBox -> SyncBoxStep()
                         Device.Adb -> AdbStep(onConnected = { version++ })
+                        Device.Capture -> CapturePane(onChanged = { version++ })
                     }
                   }
                 }

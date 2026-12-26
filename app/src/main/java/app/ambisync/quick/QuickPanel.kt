@@ -84,12 +84,17 @@ class QuickPanel(private val service: AccessibilityService) {
     /** While HDMI runs through the Sync Box, the panel controls the box instead of AmbiSync's colours. */
     private val boxRows = listOf(Row.Mode, Row.BoxBrightness, Row.BoxIntensity)
 
-    private fun currentRows(): List<Row> = if (SyncController.state.value is LightState.SyncBox) boxRows else colorRows
+    private fun currentRows(): List<Row> = rowsFor(SyncController.state.value, capturePlugins.value)
+
+    /** The capture row only appears when a capture plugin is installed. */
+    private fun rowsFor(state: LightState, plugins: List<app.ambisync.plugin.FrameSourcePlugins.Plugin>): List<Row> =
+        if (state is LightState.SyncBox) boxRows else colorRows.filter { it != Row.Capture || plugins.isNotEmpty() }
 
     private val colorRows = listOf(
         Row.Mode,
         Row.Area,
         Row.Profile,
+        Row.Capture,
         Row.Number(tr("Helligkeit", "Brightness"), 0.1f, 1f, 0.05f, { it.brightness }, { s, v -> s.copy(brightness = v) }, ::percent),
         Row.Number(tr("Farbintensität", "Colour intensity"), 0.5f, 2f, 0.05f, { it.saturation }, { s, v -> s.copy(saturation = v) }, ::percent),
         Row.Number(tr("Reaktion", "Response"), 0f, 600f, 20f, { it.smoothingMs }, { s, v -> s.copy(smoothingMs = v) }, { "${it.roundToInt()} ms" }),
@@ -111,6 +116,18 @@ class QuickPanel(private val service: AccessibilityService) {
 
     /** Entertainment areas of the bridge (loaded in the background when the panel opens). */
     private val areas = mutableStateOf<List<app.ambisync.hue.EntertainmentArea>>(emptyList())
+
+    /** Installed capture plugins (docs/plugins.md), read when the panel opens. */
+    private val capturePlugins = mutableStateOf<List<app.ambisync.plugin.FrameSourcePlugins.Plugin>>(emptyList())
+    /** Capture source shown in the panel; applied after a short pause (each change restarts the capture). */
+    private val shownCapture = mutableStateOf(app.ambisync.data.CaptureSourceStore.AUTO)
+    private val applyCapture = Runnable {
+        val store = app.ambisync.data.CaptureSourceStore(service)
+        if (store.choice != shownCapture.value) {
+            store.choice = shownCapture.value
+            app.ambisync.capture.CaptureEngine.restart()
+        }
+    }
     /** Area shown in the panel; applied after a short pause so scrolling does not restart the stream every step. */
     private val shownAreaId = mutableStateOf<String?>(null)
     private var areaPending = false
@@ -141,6 +158,8 @@ class QuickPanel(private val service: AccessibilityService) {
         selected.intValue = 0
         if (SyncController.state.value is LightState.SyncBox) loadBoxValues()
         loadAreas()
+        capturePlugins.value = app.ambisync.plugin.FrameSourcePlugins.find(service)
+        shownCapture.value = app.ambisync.data.CaptureSourceStore(service).choice
         if (view == null) attach()
         visible.value = true
         scheduleHide()
@@ -151,6 +170,9 @@ class QuickPanel(private val service: AccessibilityService) {
             handler.removeCallbacks(applyArea)
             applyArea.run()
         }
+        // A capture source picked just before closing still applies.
+        handler.removeCallbacks(applyCapture)
+        applyCapture.run()
         visible.value = false
         handler.removeCallbacks(hideRunnable)
         // Remove the window after the slide-out animation.
@@ -216,6 +238,14 @@ class QuickPanel(private val service: AccessibilityService) {
                 handler.removeCallbacks(applyArea)
                 areaPending = true
                 handler.postDelayed(applyArea, AREA_APPLY_DELAY_MS)
+            }
+            Row.Capture -> {
+                val options = listOf(app.ambisync.data.CaptureSourceStore.BUILTIN, app.ambisync.data.CaptureSourceStore.AUTO) +
+                    capturePlugins.value.map { it.id }
+                val i = options.indexOf(shownCapture.value).coerceAtLeast(0)
+                shownCapture.value = options[(i + dir + options.size) % options.size]
+                handler.removeCallbacks(applyCapture)
+                handler.postDelayed(applyCapture, AREA_APPLY_DELAY_MS)
             }
             Row.Profile -> {
                 // null = automatic, then the profiles in order.
@@ -312,7 +342,9 @@ class QuickPanel(private val service: AccessibilityService) {
         val sel by selected
         val brightness by boxBrightness
         val intensity by boxIntensity
-        val rows = if (state is LightState.SyncBox) boxRows else colorRows
+        val plugins by capturePlugins
+        val captureChoice by shownCapture
+        val rows = rowsFor(state, plugins)
         val profileOverride by SyncController.profileOverride.collectAsState()
         val areaList by areas
         val areaId by shownAreaId
@@ -355,6 +387,15 @@ class QuickPanel(private val service: AccessibilityService) {
                         tr("Profil", "Profile"),
                         // Same style as the Sync row: just the chosen value; the active profile is in the status line.
                         profileOverride?.label() ?: tr("Automatisch", "Automatic"),
+                        null,
+                    )
+                    Row.Capture -> Triple(
+                        tr("Aufnahme", "Capture"),
+                        when (captureChoice) {
+                            app.ambisync.data.CaptureSourceStore.AUTO -> tr("Automatisch", "Automatic")
+                            app.ambisync.data.CaptureSourceStore.BUILTIN -> tr("Eingebaut", "Built-in")
+                            else -> plugins.firstOrNull { it.id == captureChoice }?.label ?: tr("Plugin fehlt", "Plugin missing")
+                        },
                         null,
                     )
                     Row.BoxBrightness -> Triple(
@@ -423,6 +464,7 @@ class QuickPanel(private val service: AccessibilityService) {
         data object BoxIntensity : Row
         data object Profile : Row
         data object Area : Row
+        data object Capture : Row
         class Number(
             val title: String,
             val min: Float,
